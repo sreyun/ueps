@@ -31,6 +31,20 @@ function registerApi(router, ctx) {
 		const u = store.getUser(id);
 		if (u) store.updateUser(id, { token_version: (u.token_version || 0) + 1 });
 	};
+	/*
+	 * 演示账号：登录页公开显示用户名与口令（一键登录），供演示环境的访客体验。
+	 * 只能是只读（viewer）用户；不能改口令、开两步验证、退出所有设备；不按用户名累计登录失败（口令本就公开，避免被人故意输错锁住）。
+	 */
+	const DEMO_KEY = "demoAccount";
+	const demoConf = () => ({ enable: false, username: "demo", password: "", ...(store.getSetting(DEMO_KEY) || {}) });
+	const isDemoName = (name) => {
+		const d = demoConf();
+		return !!(d.enable && d.username && String(name || "").toLowerCase() === d.username.toLowerCase());
+	};
+	const isDemoUser = (u) => !!u && !u.token && isDemoName(u.username);
+	const demoGuard = (req) => {
+		if (isDemoUser(req.user)) throw httpErr(403, "演示账号不能修改账户设置");
+	};
 
 	/* ------------------------------------------------------------- 认证 */
 	router.post(
@@ -39,12 +53,14 @@ function registerApi(router, ctx) {
 			const username = String(body.username || "").slice(0, 64);
 			const userKey = `user:${username.toLowerCase()}`;
 			// 按来源 IP 和用户名分别计数：同一 IP 爆破、或多 IP 轮换爆破同一账号都会被锁定
-			const locked = limiter.isLocked(req.clientIp) || limiter.isLocked(userKey);
+			// 演示账号的口令是公开的，不按用户名锁定（否则任何人故意输错几次就能让所有访客无法登录）
+			const perUser = !isDemoName(username);
+			const locked = limiter.isLocked(req.clientIp) || (perUser && limiter.isLocked(userKey));
 			if (locked) throw httpErr(429, `登录失败次数过多，请 ${locked} 秒后再试`);
 			const u = store.getUserByName(username);
 			const fail = (msg = "用户名或口令错误") => {
 				limiter.fail(req.clientIp);
-				limiter.fail(userKey);
+				if (perUser) limiter.fail(userKey);
 				metrics.inc("loginFailures");
 				store.audit({ username, ip: req.clientIp, action: "auth.login_failed" });
 				if (limiter.isLocked(req.clientIp)) alerts.notify("security.login_locked", `来自 ${req.clientIp} 的登录连续失败，已锁定`, { key: req.clientIp });
@@ -67,6 +83,17 @@ function registerApi(router, ctx) {
 		{ public: true }
 	);
 	router.post("/api/v1/auth/logout", async (req, res) => (setSessionCookie(req, res, "", 0), sendJson(res, 200, { ok: true })), { public: true });
+	// 登录页读取：开启演示账号时返回用户名与口令（仅管理口，来源须在管理端允许网段内）
+	router.get(
+		"/api/v1/auth/demo",
+		async (req, res) => {
+			const d = demoConf();
+			const u = d.enable ? store.getUserByName(d.username) : null;
+			res.setHeader("Cache-Control", "no-store");
+			sendJson(res, 200, u && !u.disabled ? { enable: true, username: u.username, password: d.password } : { enable: false });
+		},
+		{ public: true }
+	);
 
 	/*
 	 * 单点登录（业务系统免登录进入管理端）：业务系统后台用管理员 API 令牌为某个用户生成一次性登录链接，
@@ -116,6 +143,7 @@ function registerApi(router, ctx) {
 	router.post(
 		"/api/v1/auth/logout-all",
 		async (req, res) => {
+			demoGuard(req); // 否则一位访客就能让所有访客的登录失效
 			revokeSessions(req.user.id);
 			setSessionCookie(req, res, "", 0);
 			audit(req, "auth.logout_all", req.user.username);
@@ -127,13 +155,14 @@ function registerApi(router, ctx) {
 		"/api/v1/auth/me",
 		async (req, res) => {
 			const u = req.user.token ? null : store.getUser(req.user.id);
-			sendJson(res, 200, { user: { ...req.user, totp: !!u?.totp_secret }, mustChangePassword: u ? !!store.getSetting(`mustChange:${u.id}`) : false, version, publicBaseUrl: settings.get().publicBaseUrl || "" });
+			sendJson(res, 200, { user: { ...req.user, totp: !!u?.totp_secret, demo: isDemoUser(req.user) }, mustChangePassword: u ? !!store.getSetting(`mustChange:${u.id}`) : false, version, publicBaseUrl: settings.get().publicBaseUrl || "" });
 		},
 		{ role: "viewer" }
 	);
 	router.post(
 		"/api/v1/auth/password",
 		async (req, res, { body }) => {
+			demoGuard(req);
 			const u = store.getUser(req.user.id);
 			if (!(await verifyPasswordAsync(String(body.oldPassword || ""), u.password_hash))) throw httpErr(400, "原口令错误");
 			const bad = checkPasswordPolicy(body.newPassword);
@@ -152,6 +181,7 @@ function registerApi(router, ctx) {
 	router.post(
 		"/api/v1/auth/totp/setup",
 		async (req, res) => {
+			demoGuard(req);
 			const secret = totpSecret();
 			store.setSetting(`totpPending:${req.user.id}`, { secret, at: Date.now() });
 			sendJson(res, 200, { secret, otpauth: otpauthUrl(secret, req.user.username) });
@@ -161,6 +191,7 @@ function registerApi(router, ctx) {
 	router.post(
 		"/api/v1/auth/totp/enable",
 		async (req, res, { body }) => {
+			demoGuard(req);
 			const pending = store.getSetting(`totpPending:${req.user.id}`);
 			if (!pending || Date.now() - pending.at > 10 * 60 * 1000) throw httpErr(400, "请重新生成密钥");
 			if (!totpVerify(pending.secret, body.code, `u${req.user.id}`)) throw httpErr(400, "验证码错误，请确认手机时间准确");
@@ -174,6 +205,7 @@ function registerApi(router, ctx) {
 	router.post(
 		"/api/v1/auth/totp/disable",
 		async (req, res, { body }) => {
+			demoGuard(req);
 			const u = store.getUser(req.user.id);
 			if (!(await verifyPasswordAsync(String(body.password || ""), u.password_hash))) throw httpErr(400, "口令错误");
 			store.updateUser(u.id, { totp_secret: null });
@@ -557,6 +589,7 @@ function registerApi(router, ctx) {
 				fields.password_hash = hashPassword(body.password);
 			}
 			if (body.resetTotp) fields.totp_secret = null;
+			if (isDemoName(u.username) && ((fields.role && fields.role !== "viewer") || fields.password_hash)) throw httpErr(409, "这是演示账号：角色固定为只读，口令请在「系统设置 → 演示账号」中修改");
 			lastAdminGuard(u, fields);
 			const next = store.updateUser(id, fields);
 			if (fields.role || fields.disabled || fields.password_hash) revokeSessions(id); // 权限变化立即生效
@@ -583,10 +616,61 @@ function registerApi(router, ctx) {
 			const u = store.getUser(id);
 			if (!u) throw httpErr(404, "用户不存在");
 			if (id === req.user.id) throw httpErr(409, "不能删除当前登录的用户");
+			if (isDemoName(u.username)) throw httpErr(409, "这是演示账号：请先在「系统设置 → 演示账号」中关闭");
 			lastAdminGuard(u, { disabled: true });
 			store.deleteUser(id);
 			audit(req, "user.delete", u.username);
 			sendJson(res, 200, { ok: true });
+		},
+		{ role: "admin", noToken: true }
+	);
+
+	/* ------------------------------------------------------------- 演示账号 */
+	const demoView = () => {
+		const d = demoConf();
+		const u = store.getUserByName(d.username);
+		return { ...d, exists: !!u, role: u?.role || null, disabled: !!u?.disabled };
+	};
+	router.get("/api/v1/demo-account", async (req, res) => sendJson(res, 200, demoView()), { role: "admin", noToken: true });
+	router.put(
+		"/api/v1/demo-account",
+		async (req, res, { body }) => {
+			const enable = !!body.enable;
+			const username = String(body.username ?? "").trim();
+			const password = String(body.password ?? "");
+			if (!/^[\w.@-]{2,32}$/.test(username)) throw httpErr(400, "用户名为 2-32 位字母、数字或 _ . @ -");
+			if (enable) {
+				const bad = checkPasswordPolicy(password);
+				if (bad) throw httpErr(400, bad);
+			}
+			const prev = demoConf();
+			const u = store.getUserByName(username);
+			if (enable && u && u.role !== "viewer") throw httpErr(409, `用户 ${username} 不是只读用户，演示账号只能使用只读（viewer）用户：请换一个用户名`);
+			const renamed = prev.username && prev.username.toLowerCase() !== username.toLowerCase();
+			store.transaction(() => {
+				// 换了用户名 / 关闭：原演示账号停用（口令已公开过），会话立即失效
+				const retire = (name) => {
+					const old = store.getUserByName(name);
+					if (old && old.role === "viewer" && !old.disabled) {
+						store.updateUser(old.id, { disabled: true });
+						revokeSessions(old.id);
+					}
+				};
+				if (prev.enable && (renamed || !enable)) retire(prev.username);
+				if (enable) {
+					let du = u;
+					if (!du) du = store.createUser({ username, password_hash: hashPassword(password), role: "viewer" });
+					else if (du.disabled || renamed || !prev.enable || prev.password !== password) {
+						store.updateUser(du.id, { password_hash: hashPassword(password), disabled: false });
+						revokeSessions(du.id);
+					}
+					if (du.totp_secret) store.updateUser(du.id, { totp_secret: null }); // 两步验证会挡住访客
+					store.setSetting(`mustChange:${du.id}`, false);
+				}
+				store.setSetting(DEMO_KEY, { enable, username, password });
+			});
+			audit(req, "demo.update", username, { enable, renamed: renamed || undefined });
+			sendJson(res, 200, demoView());
 		},
 		{ role: "admin", noToken: true }
 	);

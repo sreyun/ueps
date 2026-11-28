@@ -1,6 +1,6 @@
 # ps-platform 安装部署与运维手册
 
-> 适用版本：ps-platform 1.5.0　|　运行环境：Node.js ≥ 22.13（或直接使用打包好的 `ps-platform.exe`，无需安装 Node.js）
+> 适用版本：ps-platform 1.5.1　|　运行环境：Node.js ≥ 22.13（或直接使用打包好的 `ps-platform.exe`，无需安装 Node.js）
 
 目录
 
@@ -136,6 +136,8 @@ docker compose -f docker-compose.yml -f docker-compose.demo.yml up -d --build
 
 然后浏览器打开 `https://<网关>/play/demo`，看到 1280x720@30fps 的测试画面（帧计数在跳动）即整条链路正常。接入真实 UE 后去掉 `-f docker-compose.demo.yml` 重新 `up -d` 即可。
 
+对外演示（访客自己登录管理端看效果）：「系统设置 → 演示账号」开启后，登录页显示该账号的用户名与口令并可一键登录。演示账号固定为只读用户，访客不能修改任何配置，也不能改它的口令或开两步验证；关闭后该账号立即停用。管理员账号的口令不要公开。
+
 ### 3.5 升级
 
 ```bash
@@ -151,7 +153,7 @@ cd deploy && docker compose up -d --build
 
 ```bash
 # deploy/.env
-PS_IMAGE=swr.cn-east-3.myhuaweicloud.com/sreyun/ps-platform:1.5.0
+PS_IMAGE=swr.cn-east-3.myhuaweicloud.com/sreyun/ps-platform:1.5.1
 
 docker compose pull platform           # 拉取平台镜像（nginx 镜像同样从 NGINX_IMAGE 拉取）
 docker compose up -d --no-build
@@ -159,7 +161,7 @@ docker compose up -d --no-build
 
 | 镜像标签 | 含义 |
 |---|---|
-| `1.5.0` | 固定版本（**生产环境推荐**，升级时显式修改） |
+| `1.5.1` | 固定版本（**生产环境推荐**，升级时显式修改） |
 | `1.5` / `1` | 该次版本 / 主版本的最新发布 |
 | `latest` | 最新正式发布 |
 | `sha-xxxxxxx` | 对应某次提交，排查问题时使用 |

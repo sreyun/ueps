@@ -76,8 +76,14 @@ function Login() {
 	const [needCode, setNeedCode] = useState(false);
 	const [err, setErr] = useState(s.sessionExpired ? "登录已过期或已在其它地方退出，请重新登录" : "");
 	const [busy, setBusy] = useState(false);
-	const submit = async (e) => {
-		e.preventDefault();
+	const [demo, setDemo] = useState(null); // 演示环境：登录页显示演示账号
+	useEffect(() => {
+		fetch("/api/v1/auth/demo")
+			.then((r) => (r.ok ? r.json() : null))
+			.then((d) => d?.enable && setDemo(d))
+			.catch(() => {});
+	}, []);
+	const login = async (user, pass) => {
 		if (busy) return;
 		setBusy(true);
 		setErr("");
@@ -85,12 +91,12 @@ function Login() {
 			const res = await fetch("/api/v1/auth/login", {
 				method: "POST",
 				headers: { "Content-Type": "application/json", "X-PS-Request": "1" },
-				body: JSON.stringify({ username: u.trim(), password: p, code: needCode ? code : undefined }),
+				body: JSON.stringify({ username: user, password: pass, code: needCode ? code : undefined }),
 			});
 			const r = await res.json().catch(() => ({}));
 			if (res.status === 401 && r.totpRequired) return setNeedCode(true); // 第二步：输入两步验证码
 			if (!res.ok) throw new Error(r.error || `登录失败（${res.status}）`);
-			localStorage.setItem("ps.lastUser", u.trim());
+			localStorage.setItem("ps.lastUser", user);
 			const me = await api("GET", "/auth/me");
 			store.set({ user: me.user, mustChangePassword: me.mustChangePassword, version: me.version, publicBaseUrl: me.publicBaseUrl, sessionExpired: false });
 			if (me.mustChangePassword) location.hash = "#/account";
@@ -101,6 +107,8 @@ function Login() {
 			setBusy(false);
 		}
 	};
+	const submit = (e) => (e.preventDefault(), login(u.trim(), p));
+	const demoLogin = () => (setU(demo.username), setP(demo.password), login(demo.username, demo.password));
 	return html`<div class="login">
 		<div class="login-theme"><${ThemeToggle} /></div>
 		<form class="login-card" onSubmit=${submit}>
@@ -115,7 +123,16 @@ function Login() {
 			${err && html`<div class="alert has-ico bad"><${Icon} name="xCircle" /><div>${err}</div></div>`}
 			<button class="primary block" disabled=${busy || (needCode && code.length !== 6)}>${busy ? "登录中…" : needCode ? "验证" : "登录"}</button>
 			${needCode && html`<button type="button" class="ghost block" onClick=${() => (setNeedCode(false), setCode(""), setErr(""))}>返回</button>`}
-			<p class="small login-foot">首次部署的初始口令在数据目录的 initial-admin.txt 中；忘记口令可在服务器执行 <code>--reset-password admin</code>。</p>
+			${demo && !needCode
+				? html`<div class="login-demo">
+						<div class="login-demo-head"><${Icon} name="user" size=${14} />演示账号<span class="faint">（只读）</span></div>
+						<dl>
+							<dt>用户名</dt><dd><code>${demo.username}</code></dd>
+							<dt>口令</dt><dd><code>${demo.password}</code></dd>
+						</dl>
+						<button type="button" class="block" disabled=${busy} onClick=${demoLogin}>一键登录</button>
+					</div>`
+				: html`<p class="small login-foot">首次部署的初始口令在数据目录的 initial-admin.txt 中；忘记口令可在服务器执行 <code>--reset-password admin</code>。</p>`}
 		</form>
 	</div>`;
 }

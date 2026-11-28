@@ -326,6 +326,9 @@ textarea { resize: vertical; font-family: var(--mono); font-size: 12px; line-hei
 .check input { width: 15px; margin-top: 3px; flex: none; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .form-grid > .check, .form-grid > .full { grid-column: 1 / -1; }
+.input-row { display: flex; gap: 8px; }
+.input-row > input { flex: 1; min-width: 0; }
+.set-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .row3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 14px; }
 .row3.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -401,11 +404,19 @@ ol.steps li { margin-bottom: 12px; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
 
 /* 登录 */
-.login { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(900px 520px at 18% -8%, var(--accent-soft-2), transparent 60%), radial-gradient(700px 480px at 100% 110%, color-mix(in srgb, var(--c2) 12%, transparent), transparent 60%), var(--bg); position: relative; overflow: hidden; }
+.login { min-height: 100vh; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: 24px; background: radial-gradient(900px 520px at 18% -8%, var(--accent-soft-2), transparent 60%), radial-gradient(700px 480px at 100% 110%, color-mix(in srgb, var(--c2) 12%, transparent), transparent 60%), var(--bg); position: relative; overflow: hidden; }
 .login::before { content: ""; position: absolute; inset: 0; background-image: linear-gradient(var(--grid-line) 1px, transparent 1px), linear-gradient(90deg, var(--grid-line) 1px, transparent 1px); background-size: 44px 44px; mask-image: radial-gradient(ellipse at 50% 40%, #000 20%, transparent 72%); pointer-events: none; }
 .login-card { position: relative; width: 400px; max-width: 100%; background: var(--surface); border: 1px solid var(--border-2); border-radius: 18px; padding: 32px; display: flex; flex-direction: column; gap: 2px; box-shadow: var(--shadow-lg); }
 .login-sub { margin: 6px 0 22px; color: var(--text-3); font-size: 13px; }
 .login-foot { margin: 16px 0 0; padding-top: 14px; border-top: 1px solid var(--border); color: var(--text-3); }
+.login-demo { margin-top: 16px; padding: 12px 14px; border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: 12px; background: color-mix(in srgb, var(--accent) 6%, transparent); }
+.login-demo-head { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); margin-bottom: 8px; }
+.login-demo-head .faint { font-weight: 400; }
+.login-demo dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; margin: 0 0 10px; font-size: 13px; align-items: center; }
+.login-demo dt { color: var(--text-3); }
+.login-demo dd { margin: 0; }
+.login-demo code { user-select: all; font-size: 13px; }
+@media (max-width: 480px) { .login { padding: 16px; } .login-card { padding: 24px 20px; } }
 .login .alert { margin: 2px 0 12px; }
 .login-theme { position: absolute; top: 16px; right: 16px; z-index: 1; }
 

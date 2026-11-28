@@ -148,9 +148,68 @@ test("auth: me, wrong password, CSRF header, role checks", async () => {
 	assert.strictEqual((await api("PUT", `/api/v1/users/${admins[0].id}`, { role: "viewer" })).status, 409, "last admin protected");
 });
 
+test("demo account: shown on login page, read-only, locked account settings, no per-user lockout", async () => {
+	const anon = (method, p, body, headers = {}) => request(ADMIN, method, p, { body, headers, auth: false });
+	const loginAs = async (username, password, ip) => {
+		const r = await anon("POST", "/api/v1/auth/login", { username, password }, ip ? { "X-Forwarded-For": ip } : {});
+		return { status: r.status, body: r.body, cookie: r.headers["set-cookie"]?.[0]?.split(";")[0] };
+	};
+	assert.deepStrictEqual((await anon("GET", "/api/v1/auth/demo")).body, { enable: false });
+	assert.strictEqual((await request(PUB, "GET", "/api/v1/auth/demo")).status, 404, "admin port only");
+	assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "demo", password: "123" })).status, 400, "password policy");
+	assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "admin", password: "Demo123456" })).status, 409, "only viewer users");
+
+	const on = await api("PUT", "/api/v1/demo-account", { enable: true, username: "demo", password: "Demo123456" });
+	assert.strictEqual(on.status, 200);
+	assert.strictEqual(on.body.role, "viewer");
+	assert.deepStrictEqual((await anon("GET", "/api/v1/auth/demo")).body, { enable: true, username: "demo", password: "Demo123456" });
+
+	const d = await loginAs("demo", "Demo123456");
+	assert.strictEqual(d.status, 200);
+	assert.strictEqual(d.body.mustChangePassword, false);
+	const asDemo = (method, p, body) => anon(method, p, body, { Cookie: d.cookie });
+	const me = (await asDemo("GET", "/api/v1/auth/me")).body;
+	assert.strictEqual(me.user.demo, true);
+	assert.strictEqual(me.user.role, "viewer");
+	assert.strictEqual((await asDemo("GET", "/api/v1/programs")).status, 200, "can browse");
+	assert.strictEqual((await asDemo("POST", "/api/v1/programs", { id: "x1" })).status, 403, "read-only");
+	for (const p of ["/api/v1/auth/password", "/api/v1/auth/totp/setup", "/api/v1/auth/totp/enable", "/api/v1/auth/totp/disable", "/api/v1/auth/logout-all"]) assert.strictEqual((await asDemo("POST", p, { oldPassword: "Demo123456", newPassword: "Other12345", password: "Demo123456" })).status, 403, p);
+	assert.strictEqual((await api("GET", "/api/v1/auth/me")).body.user.demo, false);
+
+	// 口令公开：多个来源故意输错不会锁住演示账号（仍按来源 IP 限制）
+	for (let i = 1; i <= 7; i++) assert.strictEqual((await loginAs("demo", "wrong-pass1", `10.77.0.${i}`)).status, 401);
+	assert.strictEqual((await loginAs("demo", "Demo123456", "10.77.0.99")).status, 200, "not locked by username");
+
+	const demoId = (await api("GET", "/api/v1/users")).body.find((u) => u.username === "demo").id;
+	assert.strictEqual((await api("PUT", `/api/v1/users/${demoId}`, { role: "operator" })).status, 409);
+	assert.strictEqual((await api("PUT", `/api/v1/users/${demoId}`, { password: "Another123" })).status, 409);
+	assert.strictEqual((await api("DELETE", `/api/v1/users/${demoId}`)).status, 409);
+
+	// 改口令：旧会话失效、新口令可登录
+	assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "demo", password: "Demo654321" })).status, 200);
+	assert.strictEqual((await asDemo("GET", "/api/v1/auth/me")).status, 401);
+	assert.strictEqual((await loginAs("demo", "Demo123456")).status, 401);
+	assert.strictEqual((await loginAs("demo", "Demo654321")).status, 200);
+
+	// 关闭：登录页不再显示，账号停用
+	const off = await api("PUT", "/api/v1/demo-account", { enable: false, username: "demo", password: "Demo654321" });
+	assert.strictEqual(off.status, 200);
+	assert.strictEqual(off.body.disabled, true);
+	assert.deepStrictEqual((await anon("GET", "/api/v1/auth/demo")).body, { enable: false });
+	assert.strictEqual((await loginAs("demo", "Demo654321")).status, 401);
+	assert.strictEqual((await api("DELETE", `/api/v1/users/${demoId}`)).status, 200, "deletable once demo is off");
+	assert.strictEqual((await api("GET", "/api/v1/audit?q=demo.update")).body.length, 3, "every change audited");
+});
+
 test("security boundaries: public port, proxied requests, agent token", async () => {
 	assert.strictEqual((await request(PUB, "GET", "/api/v1/programs")).status, 404, "admin API not on public port");
 	assert.strictEqual((await request(PUB, "GET", "/admin/")).status, 404);
+	assert.strictEqual((await request(PUB, "GET", "/admin")).status, 404);
+	// 管理口 /admin 不带斜杠：跳转到 /admin/（页面资源是相对路径），保留查询串
+	const noSlash = await request(ADMIN, "GET", "/admin?x=1");
+	assert.strictEqual(noSlash.status, 301);
+	assert.strictEqual(noSlash.headers.location, "/admin/?x=1");
+	assert.strictEqual((await request(ADMIN, "GET", "/admin/")).status, 200);
 	assert.strictEqual((await request(PUB, "GET", "/api/v1/public/programs")).status, 200);
 	assert.strictEqual((await request(PUB, "GET", "/healthz")).body.status, "ok");
 	assert.strictEqual((await api("GET", "/api/v1/programs", undefined, { headers: { "X-Forwarded-For": "203.0.113.5" } })).status, 403, "proxied = external");

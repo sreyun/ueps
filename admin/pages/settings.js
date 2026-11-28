@@ -29,6 +29,7 @@ const SECTIONS = [
 		items: [
 			{ key: "security", label: "观众与接口安全", icon: "shield" },
 			{ key: "cfg:network", label: "网络与访问控制", icon: "lock" },
+			{ key: "demo", label: "演示账号", icon: "user" },
 		],
 	},
 	{
@@ -64,6 +65,7 @@ const STATIC_INDEX = [
 	["security", "工具接口免登录", "寻路 坐标转换 publicTools"],
 	["security", "限流", "每秒 突发 rateLimit"],
 	["alerts", "告警 Webhook", "企业微信 钉钉 飞书 告警事件 排队"],
+	["demo", "演示账号", "登录页 一键登录 只读 体验 访客"],
 	["tokens", "API 令牌", "二次开发 Bearer"],
 	["tokens", "单点登录", "SSO sso-link"],
 	["backup", "备份与恢复", "导出 导入 restore"],
@@ -294,6 +296,7 @@ export function Settings() {
 			(conf
 				? html`<${ConfigSection} data=${conf} group=${tab.slice(4)} onSaved=${setConf} onDirty=${setSysDirty} highlight=${flash} stale=${confStale} onReload=${loadConf} />`
 				: html`<div class="boot"><span class="spin"></span> 加载中…</div>`)}
+			${tab === "demo" && html`<${DemoAccount} />`}
 			${tab === "tokens" && html`<${ApiTokens} />`}
 			${tab === "backup" && html`<${Backup} onRestored=${() => (cfg.reload(), loadConf())} />`}
 			${tab === "system" && html`<${SystemInfo} />${conf && html`<h3 class="set-sub">启动参数（只读）</h3><${BootstrapInfo} data=${conf} />`}`}
@@ -325,6 +328,43 @@ function SystemInfo() {
 					<span>网页托管</span><span><code>${st.siteDir}</code></span>
 					<span>日志目录</span><span><code>${st.logDir || "未写文件"}</code></span>
 				</div>`}
+	<//>`;
+}
+
+/** 演示账号：登录页公开显示用户名与口令（一键登录）；只读用户，不存在时自动创建 */
+function DemoAccount() {
+	const d = usePoll(() => api("GET", "/demo-account"), []);
+	const [f, setF] = useState(null);
+	useEffect(() => {
+		if (d.data && !f) setF({ enable: d.data.enable, username: d.data.username || "demo", password: d.data.password || "" });
+	}, [d.data]);
+	if (!f) return html`<div class="boot"><span class="spin"></span> 加载中…</div>`;
+	const saved = d.data || {};
+	const dirty = f.enable !== saved.enable || f.username !== saved.username || f.password !== saved.password;
+	const gen = () => setF({ ...f, password: `Demo${Math.floor(100000 + Math.random() * 900000)}` });
+	const save = async () => {
+		const r = await run(() => api("PUT", "/demo-account", f), f.enable ? "已保存，登录页将显示演示账号" : "已关闭，演示账号已停用");
+		if (r) d.reload();
+	};
+	return html`<${Card}
+		title="在登录页显示"
+		extra=${html`<label class="switch"><input type="checkbox" role="switch" checked=${f.enable} aria-label="启用演示账号" onChange=${(e) => setF({ ...f, enable: e.target.checked })} /><span></span></label>`}
+	>
+		<div class="form-grid">
+			<${Field} label="用户名" hint="只读用户，不存在时自动创建">
+				<input value=${f.username} autocomplete="off" onInput=${(e) => setF({ ...f, username: e.target.value.trim() })} />
+			<//>
+			<${Field} label="口令" hint="在登录页公开显示">
+				<div class="input-row">
+					<input value=${f.password} autocomplete="off" spellcheck="false" onInput=${(e) => setF({ ...f, password: e.target.value })} />
+					<button type="button" class="ghost" onClick=${gen}>生成</button>
+				</div>
+			<//>
+		</div>
+		${saved.enable && saved.exists && saved.disabled && html`<div class="alert warn">该用户已在「用户」中被禁用，登录页不会显示演示账号。</div>`}
+		<div class="set-actions">
+			<${AsyncButton} class="primary" disabled=${!dirty} onClick=${save}>保存<//>
+		</div>
 	<//>`;
 }
 

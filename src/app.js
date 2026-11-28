@@ -29,7 +29,7 @@ const { firstLanIPv4, ipInList, randomSecret, throttle } = require("./util.js");
 const { createAgent } = require("../agent/agent.js");
 const { AgentPackages, configSection } = require("./downloads.js");
 
-const VERSION = "1.5.0";
+const VERSION = "1.5.1";
 
 function createApp({ config, assetsDir, log, selfCommand, env = process.env }) {
 	const store = new Store(config.dataDir);
@@ -352,7 +352,12 @@ function createApp({ config, assetsDir, log, selfCommand, env = process.env }) {
 			}
 			if (!isPublic && (p === "/admin" || p.startsWith("/admin/"))) {
 				if (!adminAllowed(req, false)) return sendText(res, 403, "Forbidden");
-				const rel = p === "/admin" || p === "/admin/" ? "/index.html" : p.slice("/admin".length);
+				// 页面里的脚本/样式是相对路径：/admin 不带斜杠时会解析到站点根目录（经反向代理时 404、整页空白），统一跳转到 /admin/
+				if (p === "/admin") {
+					res.writeHead(301, { Location: "/admin/" + url.search });
+					return res.end();
+				}
+				const rel = p === "/admin/" ? "/index.html" : p.slice("/admin".length);
 				return serveFile(req, res, path.join(assetsDir, "admin"), rel);
 			}
 			if (p === "/" || p === "/index.html") {

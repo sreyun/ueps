@@ -25,7 +25,8 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.10:88/api/v1/overview
 | POST | `/auth/logout` · `/auth/logout-all` | viewer | 退出 / 让本人所有设备登录失效 |
 | POST | `/auth/sso-link` | admin（**只能用 API 令牌**） | 单点登录：`{username \| userId, redirect?, ttl?, base?}` → `{url, username, expiresAt}`，见下方示例 |
 | GET | `/auth/sso?t=…` | 公开（管理口、管理网段） | 打开单点登录链接：登录为该用户并跳转到管理端（一次性；用户被禁用或已被强制下线时失效） |
-| GET | `/auth/me` | viewer | 当前用户、版本、对外访问地址 publicBaseUrl |
+| GET | `/auth/me` | viewer | 当前用户（`demo: true` 表示演示账号）、版本、对外访问地址 publicBaseUrl |
+| GET | `/auth/demo` | 公开（仅管理口） | 登录页使用：开启演示账号时返回 `{enable:true, username, password}`，否则 `{enable:false}` |
 | POST | `/auth/password` | viewer | `{oldPassword,newPassword}` |
 | POST | `/auth/totp/setup` · `/auth/totp/enable` · `/auth/totp/disable` | viewer | 两步验证 |
 | GET | `/overview` | viewer | 概览：KPI、程序、实例、机器、观众（实时推送：WebSocket `/api/v1/events`） |
@@ -52,6 +53,7 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.10:88/api/v1/overview
 | POST | `/share-links/:id/url` | operator | 重新获取已有链接的地址（令牌按原有效期重新签发） |
 | POST | `/share-links/:id/revoke` | operator | 作废 |
 | GET/POST/PUT/DELETE | `/users`、`/users/:id`、`/users/:id/logout` | admin | 用户管理 |
+| GET/PUT | `/demo-account` | admin（不可用 API 令牌） | 演示账号 `{enable, username, password}`：登录页公开显示并可一键登录。只能是只读（viewer）用户，不存在时自动创建；开启后不能改口令、开两步验证、退出所有设备，也不按用户名锁定登录；改用户名或关闭时原账号停用、会话失效 |
 | GET/POST/DELETE | `/api-tokens`、`/api-tokens/:id` | admin | API 令牌 |
 | GET/PUT | `/settings` | admin | 运行期设置（密钥显示为 `******`，回传表示不修改） |
 | GET | `/config` | admin | 系统参数（原 config.json / 环境变量中的参数）：`{rev, groups, items:[{key, label, type, value, default, stored, source: env/admin/default, env, locked, apply: live/restart, pending}], bootstrap（启动参数，只读）, pendingRestart, warnings}` |

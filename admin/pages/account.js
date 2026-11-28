@@ -2,6 +2,10 @@ import { html, api, run, Card, Field, useState, useStore, store, ROLE_LABEL, Bad
 
 export function Account() {
 	const s = useStore();
+	if (s.user.demo)
+		return html`<${Card} title=${`账户：${s.user.username}（${ROLE_LABEL[s.user.role]}）`}>
+			<p class="muted">演示账号，口令与两步验证不可修改。</p>
+		<//>`;
 	return html`
 		<${Password} s=${s} />
 		<${Totp} s=${s} />
