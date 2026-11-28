@@ -156,6 +156,7 @@ test("demo account: shown on login page, read-only, locked account settings, no 
 	};
 	assert.deepStrictEqual((await anon("GET", "/api/v1/auth/demo")).body, { enable: false });
 	assert.strictEqual((await request(PUB, "GET", "/api/v1/auth/demo")).status, 404, "admin port only");
+	assert.deepStrictEqual((await request(PUB, "GET", "/api/v1/public/portal")).body, { adminUrl: null }, "no admin entry outside demo");
 	assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "demo", password: "123" })).status, 400, "password policy");
 	assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "admin", password: "Demo123456" })).status, 409, "only viewer users");
 
@@ -163,6 +164,8 @@ test("demo account: shown on login page, read-only, locked account settings, no 
 	assert.strictEqual(on.status, 200);
 	assert.strictEqual(on.body.role, "viewer");
 	assert.deepStrictEqual((await anon("GET", "/api/v1/auth/demo")).body, { enable: true, username: "demo", password: "Demo123456" });
+	assert.deepStrictEqual((await request(PUB, "GET", "/api/v1/public/portal")).body, { adminUrl: "/admin/" }, "portal shows admin entry (default)");
+	for (const bad of ["javascript:alert(1)", "//evil.example/admin", "admin/", "/a b"]) assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "demo", password: "Demo123456", portalLink: bad })).status, 400, bad);
 
 	const d = await loginAs("demo", "Demo123456");
 	assert.strictEqual(d.status, 200);
@@ -180,6 +183,11 @@ test("demo account: shown on login page, read-only, locked account settings, no 
 	for (let i = 1; i <= 7; i++) assert.strictEqual((await loginAs("demo", "wrong-pass1", `10.77.0.${i}`)).status, 401);
 	assert.strictEqual((await loginAs("demo", "Demo123456", "10.77.0.99")).status, 200, "not locked by username");
 
+	// 门户入口可改为其它地址；口令不变时不影响已登录的访客
+	assert.strictEqual((await api("PUT", "/api/v1/demo-account", { enable: true, username: "demo", password: "Demo123456", portalLink: "https://admin.example.com:8443/admin/" })).status, 200);
+	assert.deepStrictEqual((await request(PUB, "GET", "/api/v1/public/portal")).body, { adminUrl: "https://admin.example.com:8443/admin/" });
+	assert.strictEqual((await asDemo("GET", "/api/v1/auth/me")).status, 200, "sessions kept when password unchanged");
+
 	const demoId = (await api("GET", "/api/v1/users")).body.find((u) => u.username === "demo").id;
 	assert.strictEqual((await api("PUT", `/api/v1/users/${demoId}`, { role: "operator" })).status, 409);
 	assert.strictEqual((await api("PUT", `/api/v1/users/${demoId}`, { password: "Another123" })).status, 409);
@@ -196,9 +204,10 @@ test("demo account: shown on login page, read-only, locked account settings, no 
 	assert.strictEqual(off.status, 200);
 	assert.strictEqual(off.body.disabled, true);
 	assert.deepStrictEqual((await anon("GET", "/api/v1/auth/demo")).body, { enable: false });
+	assert.deepStrictEqual((await request(PUB, "GET", "/api/v1/public/portal")).body, { adminUrl: null }, "entry hidden when demo is off");
 	assert.strictEqual((await loginAs("demo", "Demo654321")).status, 401);
 	assert.strictEqual((await api("DELETE", `/api/v1/users/${demoId}`)).status, 200, "deletable once demo is off");
-	assert.strictEqual((await api("GET", "/api/v1/audit?q=demo.update")).body.length, 3, "every change audited");
+	assert.strictEqual((await api("GET", "/api/v1/audit?q=demo.update")).body.length, 4, "every change audited");
 });
 
 test("security boundaries: public port, proxied requests, agent token", async () => {

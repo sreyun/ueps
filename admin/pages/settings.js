@@ -336,11 +336,11 @@ function DemoAccount() {
 	const d = usePoll(() => api("GET", "/demo-account"), []);
 	const [f, setF] = useState(null);
 	useEffect(() => {
-		if (d.data && !f) setF({ enable: d.data.enable, username: d.data.username || "demo", password: d.data.password || "" });
+		if (d.data && !f) setF({ enable: d.data.enable, username: d.data.username || "demo", password: d.data.password || "", portalLink: d.data.portalLink ?? "/admin/" });
 	}, [d.data]);
 	if (!f) return html`<div class="boot"><span class="spin"></span> 加载中…</div>`;
 	const saved = d.data || {};
-	const dirty = f.enable !== saved.enable || f.username !== saved.username || f.password !== saved.password;
+	const dirty = ["enable", "username", "password", "portalLink"].some((k) => f[k] !== saved[k]);
 	const gen = () => setF({ ...f, password: `Demo${Math.floor(100000 + Math.random() * 900000)}` });
 	const save = async () => {
 		const r = await run(() => api("PUT", "/demo-account", f), f.enable ? "已保存，登录页将显示演示账号" : "已关闭，演示账号已停用");
@@ -359,6 +359,9 @@ function DemoAccount() {
 					<input value=${f.password} autocomplete="off" spellcheck="false" onInput=${(e) => setF({ ...f, password: e.target.value })} />
 					<button type="button" class="ghost" onClick=${gen}>生成</button>
 				</div>
+			<//>
+			<${Field} label="首页「管理后台」入口" hint="观众首页右上角的链接地址；留空不显示">
+				<input value=${f.portalLink} placeholder="/admin/" autocomplete="off" spellcheck="false" onInput=${(e) => setF({ ...f, portalLink: e.target.value.trim() })} />
 			<//>
 		</div>
 		${saved.enable && saved.exists && saved.disabled && html`<div class="alert warn">该用户已在「用户」中被禁用，登录页不会显示演示账号。</div>`}

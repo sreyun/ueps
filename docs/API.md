@@ -53,7 +53,7 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.10:88/api/v1/overview
 | POST | `/share-links/:id/url` | operator | 重新获取已有链接的地址（令牌按原有效期重新签发） |
 | POST | `/share-links/:id/revoke` | operator | 作废 |
 | GET/POST/PUT/DELETE | `/users`、`/users/:id`、`/users/:id/logout` | admin | 用户管理 |
-| GET/PUT | `/demo-account` | admin（不可用 API 令牌） | 演示账号 `{enable, username, password}`：登录页公开显示并可一键登录。只能是只读（viewer）用户，不存在时自动创建；开启后不能改口令、开两步验证、退出所有设备，也不按用户名锁定登录；改用户名或关闭时原账号停用、会话失效 |
+| GET/PUT | `/demo-account` | admin（不可用 API 令牌） | 演示账号 `{enable, username, password, portalLink}`（`portalLink`：观众首页「管理后台」入口地址，默认 `/admin/`，留空不显示；只允许站内路径或 http(s) 地址）：登录页公开显示并可一键登录。只能是只读（viewer）用户，不存在时自动创建；开启后不能改口令、开两步验证、退出所有设备，也不按用户名锁定登录；改用户名或关闭时原账号停用、会话失效 |
 | GET/POST/DELETE | `/api-tokens`、`/api-tokens/:id` | admin | API 令牌 |
 | GET/PUT | `/settings` | admin | 运行期设置（密钥显示为 `******`，回传表示不修改） |
 | GET | `/config` | admin | 系统参数（原 config.json / 环境变量中的参数）：`{rev, groups, items:[{key, label, type, value, default, stored, source: env/admin/default, env, locked, apply: live/restart, pending}], bootstrap（启动参数，只读）, pendingRestart, warnings}` |
@@ -65,6 +65,7 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.10:88/api/v1/overview
 | GET | `/audit?limit=&offset=&q=` | admin | 审计日志（q 按用户 / 操作 / 对象 / IP 搜索） |
 | GET | `/system` | viewer | 版本、端口、资源 |
 | GET | `/public/programs` | 公开（观众口可用） | 门户页程序列表 |
+| GET | `/public/portal` | 公开（观众口可用） | 门户页附加信息：`{adminUrl}`——演示账号开启时为「管理后台」入口地址，否则 `null` |
 | POST | `/tools/pathfinder`（兼容 `/api/pathfinder`） | viewer 或公开* | 寻路（企业版格式） |
 | POST | `/tools/coordinate`（兼容 `/api/coordinatecovert`） | viewer 或公开* | 坐标转换（企业版格式） |
 

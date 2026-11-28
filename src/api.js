@@ -36,7 +36,14 @@ function registerApi(router, ctx) {
 	 * 只能是只读（viewer）用户；不能改口令、开两步验证、退出所有设备；不按用户名累计登录失败（口令本就公开，避免被人故意输错锁住）。
 	 */
 	const DEMO_KEY = "demoAccount";
-	const demoConf = () => ({ enable: false, username: "demo", password: "", ...(store.getSetting(DEMO_KEY) || {}) });
+	// portalLink：观众首页（门户）上「管理后台」链接的地址，仅在演示账号开启时显示；留空 = 不显示
+	const demoConf = () => ({ enable: false, username: "demo", password: "", portalLink: "/admin/", ...(store.getSetting(DEMO_KEY) || {}) });
+	/** 演示账号可用（已开启、用户存在且未被禁用）时返回其用户记录 */
+	const demoUser = () => {
+		const d = demoConf();
+		const u = d.enable ? store.getUserByName(d.username) : null;
+		return u && !u.disabled ? u : null;
+	};
 	const isDemoName = (name) => {
 		const d = demoConf();
 		return !!(d.enable && d.username && String(name || "").toLowerCase() === d.username.toLowerCase());
@@ -87,12 +94,20 @@ function registerApi(router, ctx) {
 	router.get(
 		"/api/v1/auth/demo",
 		async (req, res) => {
-			const d = demoConf();
-			const u = d.enable ? store.getUserByName(d.username) : null;
+			const u = demoUser();
 			res.setHeader("Cache-Control", "no-store");
-			sendJson(res, 200, u && !u.disabled ? { enable: true, username: u.username, password: d.password } : { enable: false });
+			sendJson(res, 200, u ? { enable: true, username: u.username, password: demoConf().password } : { enable: false });
 		},
 		{ public: true }
+	);
+	// 观众首页读取：演示时显示「管理后台」入口（观众口可用；不含账号信息）
+	router.get(
+		"/api/v1/public/portal",
+		async (req, res) => {
+			res.setHeader("Cache-Control", "no-store");
+			sendJson(res, 200, { adminUrl: (demoUser() && demoConf().portalLink) || null });
+		},
+		{ public: true, playerSafe: true }
 	);
 
 	/*
@@ -638,7 +653,10 @@ function registerApi(router, ctx) {
 			const enable = !!body.enable;
 			const username = String(body.username ?? "").trim();
 			const password = String(body.password ?? "");
+			const portalLink = body.portalLink === undefined ? demoConf().portalLink : String(body.portalLink || "").trim();
 			if (!/^[\w.@-]{2,32}$/.test(username)) throw httpErr(400, "用户名为 2-32 位字母、数字或 _ . @ -");
+			// 只允许站内路径或 http(s) 地址（门户页把它作为链接，防止 javascript: 等）
+			if (portalLink && (portalLink.length > 300 || !/^(\/(?!\/)\S*|https?:\/\/[^\s/]+(\/\S*)?)$/i.test(portalLink))) throw httpErr(400, "门户入口须为 /admin/ 这样的站内路径或 http(s):// 地址");
 			if (enable) {
 				const bad = checkPasswordPolicy(password);
 				if (bad) throw httpErr(400, bad);
@@ -667,7 +685,7 @@ function registerApi(router, ctx) {
 					if (du.totp_secret) store.updateUser(du.id, { totp_secret: null }); // 两步验证会挡住访客
 					store.setSetting(`mustChange:${du.id}`, false);
 				}
-				store.setSetting(DEMO_KEY, { enable, username, password });
+				store.setSetting(DEMO_KEY, { enable, username, password, portalLink });
 			});
 			audit(req, "demo.update", username, { enable, renamed: renamed || undefined });
 			sendJson(res, 200, demoView());

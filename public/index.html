@@ -10,6 +10,7 @@
 		<style>
 			:root { color-scheme: dark; }
 			* { box-sizing: border-box; }
+			[hidden] { display: none !important; }
 			body { margin: 0; min-height: 100vh; background: radial-gradient(1100px 560px at 18% -12%, rgba(61,126,245,.22) 0%, transparent 60%), radial-gradient(800px 500px at 100% 110%, rgba(166,139,250,.10), transparent 60%), #0b0d11; color: #e8eaed; font: 15px/1.6 system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; }
 			header { max-width: 1140px; margin: 0 auto; padding: 22px 24px 0; display: flex; align-items: center; gap: 10px; }
 			.logo { width: 30px; height: 30px; display: block; }
@@ -35,11 +36,16 @@
 			.skeleton { height: 220px; border-radius: 14px; background: linear-gradient(90deg, rgba(255,255,255,.03), rgba(255,255,255,.07), rgba(255,255,255,.03)); background-size: 200% 100%; animation: sk 1.2s infinite; }
 			@keyframes sk { to { background-position: -200% 0; } }
 			footer { text-align: center; opacity: .35; font-size: 12px; padding: 0 0 28px; }
+			.admin { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; padding: 7px 14px; border-radius: 10px; font-size: 13px; color: #cfe0ff; text-decoration: none; background: rgba(91,151,255,.12); border: 1px solid rgba(91,151,255,.35); transition: background .2s, border-color .2s; }
+			.admin:hover, .admin:focus-visible { background: rgba(91,151,255,.22); border-color: rgba(91,151,255,.7); outline: none; }
+			.admin small { opacity: .6; font-size: 12px; }
+			.admin svg { width: 15px; height: 15px; }
+			@media (max-width: 600px) { .admin small { display: none; } }
 			@media (max-width: 600px) { h1 { font-size: 24px; } main { padding-top: 24px; } }
 		</style>
 	</head>
 	<body>
-		<header><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b9bff" /><stop offset="1" stop-color="#2563eb" /></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)" /><path d="M12.2 9.6v12.8a.9.9 0 0 0 1.4.8l9.9-6.4a.9.9 0 0 0 0-1.6l-9.9-6.4a.9.9 0 0 0-1.4.8z" fill="#fff" /><path d="M6.5 12.5h3M6.5 16h3M6.5 19.5h3" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" stroke-linecap="round" /></svg><div class="brand">云渲染</div></header>
+		<header><svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5b9bff" /><stop offset="1" stop-color="#2563eb" /></linearGradient></defs><rect width="32" height="32" rx="8" fill="url(#lg)" /><path d="M12.2 9.6v12.8a.9.9 0 0 0 1.4.8l9.9-6.4a.9.9 0 0 0 0-1.6l-9.9-6.4a.9.9 0 0 0-1.4.8z" fill="#fff" /><path d="M6.5 12.5h3M6.5 16h3M6.5 19.5h3" stroke="#fff" stroke-opacity=".6" stroke-width="1.6" stroke-linecap="round" /></svg><div class="brand">云渲染</div><a class="admin" id="admin" hidden title="演示环境：登录页可一键登录只读演示账号"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="9" rx="1.5" /><rect x="14" y="3" width="7" height="5" rx="1.5" /><rect x="14" y="12" width="7" height="9" rx="1.5" /><rect x="3" y="16" width="7" height="5" rx="1.5" /></svg>管理后台<small>演示</small></a></header>
 		<main>
 			<h1>选择要进入的场景</h1>
 			<p class="lead">在浏览器中直接操作三维场景，无需安装任何软件</p>
@@ -87,11 +93,21 @@
 					el.append(a);
 				}
 			};
-			fetch("/api/v1/public/programs")
-				.then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status))))
-				.then((list) => {
+			// 演示环境：平台开启演示账号时显示「管理后台」入口（地址由管理端「系统设置 → 演示账号」配置）
+			const portal = fetch("/api/v1/public/portal")
+				.then((r) => (r.ok ? r.json() : {}))
+				.catch(() => ({}));
+			portal.then((p) => {
+				if (!p.adminUrl) return;
+				const a = document.getElementById("admin");
+				a.href = p.adminUrl;
+				a.hidden = false;
+			});
+			Promise.all([fetch("/api/v1/public/programs").then((r) => (r.ok ? r.json() : Promise.reject(new Error(r.status)))), portal])
+				.then(([list, info]) => {
 					const open = list.filter((p) => !p.requireToken);
-					if (open.length === 1 && !new URLSearchParams(location.search).has("portal")) return location.replace(`/play/${encodeURIComponent(open[0].id)}`);
+					// 只有一个程序时直接进入；演示环境保留本页，让访客看到管理后台入口
+					if (open.length === 1 && !info.adminUrl && !new URLSearchParams(location.search).has("portal")) return location.replace(`/play/${encodeURIComponent(open[0].id)}`);
 					if (open.length > 6) {
 						document.getElementById("bar").hidden = false;
 						document.getElementById("q").addEventListener("input", (e) => render(open, e.target.value.trim()));
