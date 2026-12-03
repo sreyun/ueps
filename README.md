@@ -10,6 +10,7 @@
 覆盖并取代原 PeerStreamEnterprise 的全部功能，原有 `video.html?urlPrefix=…` 访问与嵌入方式保持不变。
 
 - [工作原理](#工作原理) · [特性](#特性) · [下载](#下载) · [快速开始](#快速开始) · [接入渲染机](#接入渲染机) · [访问地址与嵌入](#访问地址与嵌入) · [端口](#端口) · [文档](#文档) · [构建与发布](#构建与发布) · [开发](#开发)
+- [在线演示](https://ueps.demo.sreyun.com) · [产品主页](https://www.sreyun.com/product/ueps.html) · 由 [思锐云 SREYUN](https://www.sreyun.com) 出品
 
 ## 工作原理
 
