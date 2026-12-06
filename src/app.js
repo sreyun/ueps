@@ -29,7 +29,7 @@ const { firstLanIPv4, ipInList, randomSecret, throttle } = require("./util.js");
 const { createAgent } = require("../agent/agent.js");
 const { AgentPackages, configSection } = require("./downloads.js");
 
-const VERSION = "1.5.3";
+const VERSION = "1.5.4";
 
 function createApp({ config, assetsDir, log, selfCommand, env = process.env }) {
 	const store = new Store(config.dataDir);

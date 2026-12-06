@@ -15,7 +15,7 @@ const fs = require("fs");
 const path = require("path");
 const { spawn, execFile } = require("child_process");
 
-const VERSION = "1.5.3"; // 与 package.json、src/app.js 一致（CI 与单元测试检查）
+const VERSION = "1.5.4"; // 与 package.json、src/app.js 一致（CI 与单元测试检查）
 const isWin = process.platform === "win32";
 
 /** 查询 NVIDIA GPU（无 nvidia-smi 时返回 []） */
@@ -92,6 +92,55 @@ function pidMatches(pid, exe) {
 	});
 }
 
+/*
+ * 实例进程标记：Agent 拉起 UE 时在环境变量里写入机器 ID 与实例 ID，所有子孙进程都会继承。
+ * 进程组覆盖不到的情况靠它兜底（Linux）：启动器自己先退出（崩溃 / 被内存不足强杀）留下的子进程、
+ * 调用 setsid 脱离进程组的进程（如 Chromium 的 crashpad）、Agent 重启前遗留的进程。
+ */
+const MARK_AGENT = "PS_AGENT_MACHINE";
+const MARK_INSTANCE = "PS_INSTANCE_ID";
+
+/** Linux：列出带本 Agent 标记的进程 → [{ pid, instanceId }]（读不到 /proc/<pid>/environ 的进程跳过） */
+function markedProcs(machineId) {
+	if (process.platform !== "linux") return [];
+	let dirs;
+	try {
+		dirs = fs.readdirSync("/proc");
+	} catch {
+		return [];
+	}
+	const out = [];
+	const want = `${MARK_AGENT}=${machineId}`;
+	for (const d of dirs) {
+		if (!/^\d+$/.test(d) || +d === process.pid) continue;
+		let env;
+		try {
+			env = fs.readFileSync(`/proc/${d}/environ`, "latin1");
+		} catch {
+			continue;
+		}
+		if (!env.includes(want)) continue;
+		const vars = env.split("\0");
+		if (!vars.includes(want)) continue;
+		const inst = vars.find((v) => v.startsWith(`${MARK_INSTANCE}=`));
+		if (inst) out.push({ pid: +d, instanceId: inst.slice(MARK_INSTANCE.length + 1) });
+	}
+	return out;
+}
+
+/** 强制结束带标记且满足 filter(instanceId) 的进程，返回结束的个数 */
+function sweepMarked(machineId, filter) {
+	let n = 0;
+	for (const p of markedProcs(machineId)) {
+		if (!filter(p.instanceId)) continue;
+		try {
+			process.kill(p.pid, "SIGKILL");
+			n++;
+		} catch {}
+	}
+	return n;
+}
+
 function killTree(pid) {
 	if (!pid) return;
 	if (isWin) {
@@ -151,7 +200,19 @@ function createAgent({ send, machineId, allowExe = [], log = console, statsInter
 		}
 		saveState();
 	}
-	const ready = loadState().catch(() => {});
+	/** 结束某个实例遗留的进程（启动器已退出、但其拉起的子孙进程还在） */
+	function reap(instanceId, why) {
+		const n = sweepMarked(machineId, (id) => id === instanceId);
+		if (n) log.warn?.(`[agent] 清理实例 ${instanceId} 遗留的 ${n} 个进程（${why}）`);
+		return n;
+	}
+	const ready = loadState()
+		.catch(() => {})
+		.then(() => {
+			// 上次运行遗留、且不在进程表中的进程（Agent 崩溃 / 被强制结束时没来得及清理）
+			const n = sweepMarked(machineId, (id) => !procs.has(id));
+			if (n) log.warn?.(`[agent] 清理上次运行遗留的 ${n} 个 UE 相关进程`);
+		});
 
 	/** 接管的进程没有 child 句柄，靠轮询判断退出 */
 	function pollAdopted() {
@@ -159,6 +220,7 @@ function createAgent({ send, machineId, allowExe = [], log = console, statsInter
 			if (!p.adopted || pidAlive(p.pid)) continue;
 			procs.delete(instanceId);
 			saveState();
+			reap(instanceId, "主进程已退出");
 			send({ type: "exited", instanceId, code: null, signal: "gone" });
 		}
 	}
@@ -224,6 +286,7 @@ function createAgent({ send, machineId, allowExe = [], log = console, statsInter
 				detached: !isWin,
 				windowsHide: false,
 				stdio: "ignore",
+				env: { ...process.env, [MARK_AGENT]: String(machineId), [MARK_INSTANCE]: instanceId },
 			});
 		} catch (e) {
 			return send({ type: "error", instanceId, message: e.message });
@@ -238,6 +301,9 @@ function createAgent({ send, machineId, allowExe = [], log = console, statsInter
 		child.once("exit", (code, signal) => {
 			if (procs.get(instanceId) === entry) procs.delete(instanceId);
 			saveState();
+			// 主进程退出后，其子孙进程（浏览器 / UE 的辅助进程）不能继续占用 CPU、显存
+			reap(instanceId, "主进程已退出");
+			setTimeout(() => reap(instanceId, "主进程已退出"), 3000).unref?.();
 			send({ type: "exited", instanceId, code, signal });
 		});
 		saveState();
@@ -252,6 +318,7 @@ function createAgent({ send, machineId, allowExe = [], log = console, statsInter
 		if (!p) return send({ type: "exited", instanceId, code: null, signal: "not-running" });
 		log.info?.(`[agent] stopping ${instanceId} pid=${p.pid}`);
 		killTree(p.pid);
+		setTimeout(() => reap(instanceId, "停止实例"), 6000).unref?.(); // killTree 5 秒后强制结束进程组，再按标记兜底
 	}
 
 	function handle(msg) {
@@ -281,8 +348,10 @@ function createAgent({ send, machineId, allowExe = [], log = console, statsInter
 		/** 停止所有由本 Agent 拉起的 UE（Agent / 平台正常退出时调用） */
 		killAll() {
 			for (const p of procs.values()) killTree(p.pid);
+			const ids = new Set(procs.keys());
 			procs.clear();
 			saveState();
+			setTimeout(() => sweepMarked(machineId, (id) => ids.has(id)), 6000).unref?.();
 		},
 		close() {
 			closed = true;
@@ -394,4 +463,4 @@ function main(argv = process.argv.slice(2)) {
 
 if (require.main === module) main();
 
-module.exports = { createAgent, queryGpus, main, parseArgs, VERSION, pidAlive, pidMatches };
+module.exports = { createAgent, queryGpus, main, parseArgs, VERSION, pidAlive, pidMatches, markedProcs, sweepMarked, MARK_AGENT, MARK_INSTANCE };

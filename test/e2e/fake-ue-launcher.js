@@ -2,7 +2,7 @@
 /**
  * 端到端测试用"UE 可执行文件"替身：被平台当作 UE 启动（exe = node，args = 本脚本路径），
  * 解析平台下发的 -PixelStreamingURL / -ResX / -ResY，然后用无头浏览器打开 fake-ue.html 作为 UE 推流（libwebrtc，与 UE 同栈）。
- * 平台停止实例时会结束本进程的进程树（Windows taskkill /T），无头浏览器随之退出。
+ * 平台停止实例时会结束本进程的进程树（Windows taskkill /T；Linux 进程组 + 实例标记兜底），无头浏览器随之退出。
  *
  * 环境变量：FAKE_UE_BROWSER（默认依次尝试 Edge / Chrome）、FAKE_UE_RELAY=1（UE 侧只走 TURN）
  */
@@ -43,6 +43,8 @@ const child = spawn(
 	[
 		"--headless=new",
 		"--disable-gpu",
+		"--disable-crash-reporter", // 不启动 crashpad（它会脱离进程组，演示用不到）
+		"--disable-breakpad",
 		...(process.getuid?.() === 0 ? ["--no-sandbox"] : []), // 容器内以 root 运行时 Chromium 必须关闭沙箱
 		"--disable-dev-shm-usage",
 		"--log-level=3",

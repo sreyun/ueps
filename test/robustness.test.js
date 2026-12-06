@@ -424,3 +424,57 @@ test("deleting a program while viewers are watching disconnects them (no one stu
 		await ctx.stop();
 	}
 });
+
+test("agent (Linux): leftover child processes are reaped when the launcher exits on its own, on stop, and on next Agent start", { skip: process.platform !== "linux" && "需要 /proc（Linux）" }, async () => {
+	const { createAgent: mk, markedProcs } = require("../agent/agent.js");
+	const { spawn } = require("child_process");
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "reap-"));
+	const pidFile = (n) => path.join(dir, `${n}.pid`);
+	// "启动器"：拉起一个 setsid 脱离进程组的长寿孙进程（模拟 Chromium crashpad / 浏览器残留），写下其 PID
+	const launcher = (name, exitAfterMs) =>
+		`const {spawn}=require("child_process");const c=spawn(process.execPath,["-e","setInterval(()=>{},1e3)"],{detached:true,stdio:"ignore"});c.unref();require("fs").writeFileSync(${JSON.stringify(pidFile(name))},String(c.pid));` +
+		(exitAfterMs ? `setTimeout(()=>process.exit(0),${exitAfterMs});` : `setInterval(()=>{},1e3);`);
+	const waitFor = async (fn, ms = 8000) => {
+		const t = Date.now() + ms;
+		while (Date.now() < t) {
+			if (await fn()) return true;
+			await sleep(100);
+		}
+		return false;
+	};
+	const grand = (n) => +fs.readFileSync(pidFile(n), "utf8");
+	const msgs = [];
+	const a = mk({ send: (m) => msgs.push(m), machineId: "reap-test", log: {}, gpuProvider: async () => [] });
+	await a.ready;
+
+	// 1) 启动器自己退出（崩溃 / 被强杀）：孙进程被清理
+	a.handle({ type: "start", instanceId: "i-exit", exe: process.execPath, args: ["-e", launcher("exit", 300)] });
+	assert.ok(await waitFor(() => fs.existsSync(pidFile("exit"))));
+	const g1 = grand("exit");
+	assert.ok(markedProcs("reap-test").some((p) => p.pid === g1 && p.instanceId === "i-exit"), "grandchild carries the instance marker");
+	assert.ok(await waitFor(() => msgs.some((m) => m.type === "exited" && m.instanceId === "i-exit")));
+	assert.ok(await waitFor(() => !pidAlive(g1)), "orphaned grandchild reaped after launcher exit");
+
+	// 2) 平台停止实例：脱离进程组的孙进程也被清理
+	a.handle({ type: "start", instanceId: "i-stop", exe: process.execPath, args: ["-e", launcher("stop", 0)] });
+	assert.ok(await waitFor(() => fs.existsSync(pidFile("stop"))));
+	const g2 = grand("stop");
+	a.handle({ type: "stop", instanceId: "i-stop" });
+	assert.ok(await waitFor(() => !pidAlive(g2), 10000), "setsid grandchild reaped on stop");
+	a.close();
+
+	// 3) 上次运行遗留（Agent 被强制结束，进程表里没有）：下次启动时清理；其它机器 ID 的进程不受影响
+	const env = (machine, inst) => ({ ...process.env, PS_AGENT_MACHINE: machine, PS_INSTANCE_ID: inst });
+	const stale = spawn(process.execPath, ["-e", "setInterval(()=>{},1e3)"], { detached: true, stdio: "ignore", env: env("reap-test", "i-stale") });
+	const other = spawn(process.execPath, ["-e", "setInterval(()=>{},1e3)"], { detached: true, stdio: "ignore", env: env("someone-else", "i-x") });
+	stale.unref();
+	other.unref();
+	await waitFor(() => markedProcs("reap-test").some((p) => p.pid === stale.pid));
+	const b = mk({ send: () => {}, machineId: "reap-test", log: {}, gpuProvider: async () => [] });
+	await b.ready;
+	assert.ok(await waitFor(() => !pidAlive(stale.pid)), "stale marked process reaped on start");
+	assert.ok(pidAlive(other.pid), "other machine IDs untouched");
+	process.kill(other.pid, "SIGKILL");
+	b.close();
+	fs.rmSync(dir, { recursive: true, force: true });
+});
