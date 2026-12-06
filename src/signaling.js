@@ -212,6 +212,13 @@ class Signaling {
 	}
 
 	onPlayer(ws, req, info) {
+		// 部署自检：管理端在浏览器中确认观众入口（含 wss 与反向代理）可连通，不占用观众名额
+		if (/[?&]selfcheck=1(&|$)/.test(req.url || "")) {
+			try {
+				ws.send(JSON.stringify({ type: "selfcheck", ok: true, ip: info.ip, proxied: info.proxied, external: info.external }));
+			} catch {}
+			return ws.close(1000, "selfcheck");
+		}
 		const rt = this.scheduler.resolveProgram(this.resolveProgramId(req));
 		const p = {
 			id: String(++this.playerSeq),

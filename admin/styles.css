@@ -326,6 +326,26 @@ textarea { resize: vertical; font-family: var(--mono); font-size: 12px; line-hei
 .check input { width: 15px; margin-top: 3px; flex: none; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 18px; }
 .form-grid > .check, .form-grid > .full { grid-column: 1 / -1; }
+/* 部署自检 */
+.chk-summary { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; flex-wrap: wrap; }
+.chk-summary > svg { width: 18px; height: 18px; }
+.chk-summary .ghost { margin-left: auto; }
+.chk-chip { font-size: 12px; padding: 2px 10px; border-radius: 99px; }
+.chk-chip.bad { color: var(--bad-text); background: color-mix(in srgb, var(--bad) 14%, transparent); }
+.chk-list { display: flex; flex-direction: column; }
+.chk-row { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 10px; align-items: start; padding: 11px 0; border-top: 1px solid var(--border); }
+.chk-row:first-child { border-top: 0; padding-top: 2px; }
+.chk-ico { display: grid; place-items: center; height: 22px; }
+.chk-ico svg { width: 17px; height: 17px; }
+.chk-row.ok .chk-ico { color: var(--ok); }
+.chk-row.warn .chk-ico { color: var(--warn); }
+.chk-row.bad .chk-ico { color: var(--bad); }
+.chk-row.skip .chk-ico { color: var(--text-3); }
+.chk-label { font-weight: 550; font-size: 14px; word-break: break-all; }
+.chk-detail { color: var(--text-2); font-size: 13px; margin-top: 2px; word-break: break-word; }
+.chk-row.bad .chk-detail { color: var(--bad-text); }
+.chk-fix { display: flex; gap: 8px; margin-top: 8px; max-width: 460px; }
+.chk-fix input { flex: 1; min-width: 0; }
 .input-row { display: flex; gap: 8px; }
 .input-row > input { flex: 1; min-width: 0; }
 .set-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }

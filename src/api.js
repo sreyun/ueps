@@ -12,6 +12,7 @@ const { totpSecret, totpVerify, otpauthUrl, newApiToken } = require("./security.
 const { pathfind, coordinateConvert } = require("./tools.js");
 const { newId, lanIPv4s, isLoopbackHost, ipInList } = require("./util.js");
 const { PROGRAM_ID_RE } = require("./store.js");
+const { runDiagnostics } = require("./diagnostics.js");
 
 function registerApi(router, ctx) {
 	const { store, scheduler, agents, signaling, metrics, settings, secrets, config, configCenter, limiter, version, alerts, log, packages } = ctx;
@@ -832,6 +833,8 @@ function registerApi(router, ctx) {
 	);
 	router.get("/api/v1/audit", async (req, res, { query }) => sendJson(res, 200, store.listAudit(query)), { role: "admin" });
 	router.get("/api/v1/system", async (req, res) => sendJson(res, 200, ctx.systemInfo()), { role: "viewer" });
+	// 部署自检（服务器端）；返回的 ice 含 10 分钟有效的 TURN 凭据，供管理端在浏览器中再测一次外网连通性
+	router.get("/api/v1/diagnostics", async (req, res) => sendJson(res, 200, await runDiagnostics({ settings, config, agents, store, turnStats: ctx.getTurnStats?.() })), { role: "admin" });
 
 	/* ------------------------------------------------------------- 工具接口（兼容企业版） */
 	const tool = (fn) => async (req, res, { body }) => {

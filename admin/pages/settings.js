@@ -1,5 +1,6 @@
 import { html, usePoll, api, run, Card, Field, Badge, Table, Modal, fmt, useState, useEffect, useRef, useStore, copyText, confirmDialog, ROLE_LABEL, AsyncButton, store, Icon, toast } from "../lib.js";
 import { ConfigSection, BootstrapInfo } from "./sysconfig.js";
+import { SelfCheck } from "./selfcheck.js";
 
 const NEW_SERVER = { id: "", name: "", urls: [], secret: "", scope: "player", audience: "all", enable: true };
 const ALERT_EVENTS = {
@@ -19,6 +20,7 @@ const SECTIONS = [
 	{
 		group: "常用",
 		items: [
+			{ key: "check", label: "部署自检", icon: "checkCircle" },
 			{ key: "access", label: "访问与嵌入", icon: "globe" },
 			{ key: "ice", label: "播放链路", icon: "activity" },
 			{ key: "alerts", label: "告警通知", icon: "alert" },
@@ -55,6 +57,7 @@ const LEGACY_TAB = { sysconfig: "cfg:network" }; // 旧链接 #/settings?tab=sys
 const SAVABLE = new Set(["access", "ice", "security", "alerts"]);
 /** 搜索索引：运行期设置等固定条目（系统参数的条目来自 /config） */
 const STATIC_INDEX = [
+	["check", "部署自检", "检测 诊断 连通 防火墙 端口 反向代理 TURN 400 没有画面"],
 	["access", "对外访问地址", "播放地址 嵌入 publicBaseUrl 域名"],
 	["ice", "强制只走 TURN 中继", "forceRelay 中继"],
 	["ice", "凭据有效期", "ttl UE 凭据"],
@@ -296,6 +299,7 @@ export function Settings() {
 			(conf
 				? html`<${ConfigSection} data=${conf} group=${tab.slice(4)} onSaved=${setConf} onDirty=${setSysDirty} highlight=${flash} stale=${confStale} onReload=${loadConf} />`
 				: html`<div class="boot"><span class="spin"></span> 加载中…</div>`)}
+			${tab === "check" && html`<${SelfCheck} onSettingsChanged=${() => cfg.reload()} />`}
 			${tab === "demo" && html`<${DemoAccount} />`}
 			${tab === "tokens" && html`<${ApiTokens} />`}
 			${tab === "backup" && html`<${Backup} onRestored=${() => (cfg.reload(), loadConf())} />`}

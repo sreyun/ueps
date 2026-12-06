@@ -381,6 +381,32 @@ test("legacy UE (no instance id) joins the default program as a manual instance"
 	ue2.close();
 });
 
+test("deploy self-check: admin only, flags missing public URL, probes TURN; viewer entry answers selfcheck", async () => {
+	assert.strictEqual((await request(PUB, "GET", "/api/v1/diagnostics")).status, 404, "not on public port");
+	const r = await api("GET", "/api/v1/diagnostics");
+	assert.strictEqual(r.status, 200);
+	const by = (id) => r.body.checks.find((c) => c.id === id);
+	assert.ok(by("publicUrl"), "public URL checked");
+	assert.ok(["agents", "programs"].every((id) => by(id)));
+	for (const c of r.body.checks) assert.ok(["ok", "warn", "bad"].includes(c.status), c.id);
+	// 填写对外访问地址后：能访问观众口；{host} 的 TURN 地址被展开并探测
+	const prev = (await api("GET", "/api/v1/settings")).body.publicBaseUrl;
+	assert.strictEqual((await api("PUT", "/api/v1/settings", { publicBaseUrl: `http://127.0.0.1:${PUB}` })).status, 200);
+	const r2 = await api("GET", "/api/v1/diagnostics");
+	assert.strictEqual(r2.body.checks.find((c) => c.id === "publicUrl").status, "ok");
+	assert.ok(Array.isArray(r2.body.ice) && Array.isArray(r2.body.turnUrls));
+	await api("PUT", "/api/v1/settings", { publicBaseUrl: prev || "" });
+	// 观众入口的自检连接：返回 selfcheck 后关闭，不进入排队
+	const m = await new Promise((resolve, reject) => {
+		const WebSocket = require("ws");
+		const ws = new WebSocket(`ws://127.0.0.1:${PUB}/play/selfcheck?selfcheck=1`, "peer-stream");
+		ws.on("message", (d) => resolve(JSON.parse(d)));
+		ws.on("error", reject);
+	});
+	assert.strictEqual(m.type, "selfcheck");
+	assert.strictEqual(m.ok, true);
+});
+
 test("overview, metrics, settings validation, audit, unknown program", async () => {
 	const o = (await api("GET", "/api/v1/overview")).body;
 	assert.ok(o.kpis && Array.isArray(o.programs) && Array.isArray(o.machines));

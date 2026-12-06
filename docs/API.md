@@ -64,6 +64,7 @@ curl -H "Authorization: Bearer $TOKEN" http://192.168.1.10:88/api/v1/overview
 | GET / POST | `/backup` / `/restore` | admin | 备份导出 / 恢复（原子；含系统参数 `config`，环境变量锁定的项跳过，见返回的 `configSkipped`） |
 | GET | `/audit?limit=&offset=&q=` | admin | 审计日志（q 按用户 / 操作 / 对象 / IP 搜索） |
 | GET | `/system` | viewer | 版本、端口、资源 |
+| GET | `/diagnostics` | admin | 部署自检（服务器端）：`{checks:[{id,label,status: ok/warn/bad,detail,fix?,link?}], base, ice, turnUrls}`。检查对外访问地址（可访问、证书）、内置 TURN、中继地址、观众每个 TCP TURN 地址的 STUN 握手（识别 HTTP 反向代理返回 400）、渲染机 / 程序、管理端暴露面；`ice` 含 10 分钟有效的 TURN 凭据，供管理端在浏览器中再测外网连通性 |
 | GET | `/public/programs` | 公开（观众口可用） | 门户页程序列表 |
 | GET | `/public/portal` | 公开（观众口可用） | 门户页附加信息：`{adminUrl}`——演示账号开启时为「管理后台」入口地址，否则 `null` |
 | POST | `/tools/pathfinder`（兼容 `/api/pathfinder`） | viewer 或公开* | 寻路（企业版格式） |

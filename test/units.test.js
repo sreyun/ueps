@@ -173,3 +173,41 @@ test("util.isLoopbackHost / lanIPv4s; Agent version matches the platform", () =>
 	const pkg = require("../package.json");
 	assert.strictEqual(require("../agent/agent.js").VERSION, pkg.version, "agent/agent.js 的 VERSION 应与 package.json 一致");
 });
+
+test("diagnostics.stunProbe: TURN reply, HTTP reverse proxy (400), refused port, bad URL", async () => {
+	const net = require("net");
+	const { stunProbe, parseTurnUrl } = require("../src/diagnostics.js");
+	const listen = (onData) =>
+		new Promise((resolve) => {
+			const srv = net.createServer((s) => s.once("data", (d) => onData(s, d)));
+			srv.listen(0, "127.0.0.1", () => resolve(srv));
+		});
+	// 假 TURN：原样回一个 Binding Success（类型 0x0101，事务 ID 照抄）
+	const turn = await listen((s, d) => {
+		const r = Buffer.from(d.subarray(0, 20));
+		r.writeUInt16BE(0x0101, 0);
+		s.end(r);
+	});
+	// 假 HTTP 反向代理：收到非 HTTP 数据回 400（OpenResty / nginx 的表现）
+	const proxy = await listen((s) => s.end("HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n"));
+	try {
+		const ok = await stunProbe(`turn:127.0.0.1:${turn.address().port}?transport=tcp`);
+		assert.deepStrictEqual([ok.ok, ok.kind], [true, "stun"]);
+		const http = await stunProbe(`turn:127.0.0.1:${proxy.address().port}?transport=tcp`);
+		assert.deepStrictEqual([http.ok, http.kind], [false, "http"]);
+		assert.match(http.detail, /反向代理/);
+		const closed = await new Promise((r) => {
+			const s = net.createServer().listen(0, "127.0.0.1", () => {
+				const p = s.address().port;
+				s.close(() => r(p));
+			});
+		});
+		assert.strictEqual((await stunProbe(`turn:127.0.0.1:${closed}?transport=tcp`)).kind, "refused");
+		assert.strictEqual((await stunProbe("turn:127.0.0.1:3478")).kind, "udp", "UDP URLs are not probed");
+		assert.strictEqual((await stunProbe("http://x")).kind, "error");
+		assert.deepStrictEqual(parseTurnUrl("turns:ue.example.com:443?transport=tcp"), { tls: true, host: "ue.example.com", port: 443, transport: "tcp" });
+	} finally {
+		turn.close();
+		proxy.close();
+	}
+});

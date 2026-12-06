@@ -29,7 +29,7 @@ const { firstLanIPv4, ipInList, randomSecret, throttle } = require("./util.js");
 const { createAgent } = require("../agent/agent.js");
 const { AgentPackages, configSection } = require("./downloads.js");
 
-const VERSION = "1.5.2";
+const VERSION = "1.5.3";
 
 function createApp({ config, assetsDir, log, selfCommand, env = process.env }) {
 	const store = new Store(config.dataDir);
@@ -233,7 +233,7 @@ function createApp({ config, assetsDir, log, selfCommand, env = process.env }) {
 		broadcastConfig();
 	});
 
-	const ctx = { store, scheduler, agents, signaling, metrics, settings, secrets, config, configCenter, limiter, alerts, log, overview, systemInfo, packages, version: VERSION };
+	const ctx = { store, scheduler, agents, signaling, metrics, settings, secrets, config, configCenter, limiter, alerts, log, overview, systemInfo, packages, version: VERSION, getTurnStats: () => turnStats };
 	const router = new Router();
 	registerApi(router, ctx);
 

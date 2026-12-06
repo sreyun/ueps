@@ -1,6 +1,6 @@
 # ps-platform 安装部署与运维手册
 
-> 适用版本：ps-platform 1.5.2　|　运行环境：Node.js ≥ 22.13（或直接使用打包好的 `ps-platform.exe`，无需安装 Node.js）
+> 适用版本：ps-platform 1.5.3　|　运行环境：Node.js ≥ 22.13（或直接使用打包好的 `ps-platform.exe`，无需安装 Node.js）
 
 目录
 
@@ -153,7 +153,7 @@ cd deploy && docker compose up -d --build
 
 ```bash
 # deploy/.env
-PS_IMAGE=swr.cn-east-3.myhuaweicloud.com/sreyun/ps-platform:1.5.2
+PS_IMAGE=swr.cn-east-3.myhuaweicloud.com/sreyun/ps-platform:1.5.3
 
 docker compose pull platform           # 拉取平台镜像（nginx 镜像同样从 NGINX_IMAGE 拉取）
 docker compose up -d --no-build
@@ -161,7 +161,7 @@ docker compose up -d --no-build
 
 | 镜像标签 | 含义 |
 |---|---|
-| `1.5.2` | 固定版本（**生产环境推荐**，升级时显式修改） |
+| `1.5.3` | 固定版本（**生产环境推荐**，升级时显式修改） |
 | `1.5` / `1` | 该次版本 / 主版本的最新发布 |
 | `latest` | 最新正式发布 |
 | `sha-xxxxxxx` | 对应某次提交，排查问题时使用 |
@@ -461,7 +461,7 @@ UE 由平台按程序配置拉起，平台自动追加：`-PixelStreamingURL=ws:
   然后在「系统设置 → TURN 服务器」添加 `turn:{host}:8444?transport=tcp`（密钥 `@builtin`，范围 player）。浏览器会同时尝试，哪条通用哪条。
 - **观众真实 IP**：把前置反代连到网关时的内网地址填入管理端「系统设置 → 网络与访问控制 → 可信反向代理」（或 docker-compose 的 `UPSTREAM_PROXIES`），否则所有外网观众都显示为反代的地址，
   "同 IP 单会话 / 每 IP 上限 / 限流 / 内外网判断"都会失真。只填真正的代理地址，平台按 X-Forwarded-For 从右往左取第一个不可信地址，客户端无法伪造。
-- 自检：`node test/e2e/…` 之外，最简单的是在外网电脑上打开播放页点「状态」，链路应为 `TURN 中继(tcp)`；或用任意 TCP 工具确认转发端口能连通。
+- 自检：管理端「系统设置 → 部署自检」会逐个探测观众拿到的 TURN 地址，识别出"该端口是 HTTP 反向代理"时可一键添加直连端口（方案 B）；在外网电脑上打开该页，「本机浏览器」一栏就是外网观众的实际情况（入口能否连通、每个 TURN 地址能否分配中继）。也可在外网打开播放页点「状态」，链路应为 `TURN 中继(tcp)`。
 
 ## 9. 部署验证清单
 
