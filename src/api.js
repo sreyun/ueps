@@ -13,6 +13,7 @@ const { pathfind, coordinateConvert } = require("./tools.js");
 const { newId, lanIPv4s, isLoopbackHost, ipInList } = require("./util.js");
 const { PROGRAM_ID_RE } = require("./store.js");
 const { runDiagnostics } = require("./diagnostics.js");
+const license = require("./license.js");
 
 function registerApi(router, ctx) {
 	const { store, scheduler, agents, signaling, metrics, settings, secrets, config, configCenter, limiter, version, alerts, log, packages } = ctx;
@@ -235,6 +236,75 @@ function registerApi(router, ctx) {
 	router.get("/api/v1/overview", async (req, res) => sendJson(res, 200, ctx.overview()), { role: "viewer" });
 	router.get("/api/v1/stats/series", async (req, res, { query }) => sendJson(res, 200, { range: query.range === "24h" ? "24h" : "1h", points: metrics.series(query.range) }), { role: "viewer" });
 
+	/* ------------------------------------------------------------- 授权 */
+	const licenseOut = () => {
+		const st = license.currentLicense(store);
+		const base = license.hubUrl() || license.DEFAULT_HUB_URL;
+		return {
+			edition: st.edition,
+			state: st.state,
+			reason: st.reason || "",
+			serial: st.claims?.serial || "",
+			customer: st.claims?.customer || "",
+			expiresAt: st.expiresAt || null,
+			perpetual: !!st.perpetual,
+			limits: st.limits,
+			machineCode: license.machineCode(config.dataDir || "ueps"),
+			buyUrl: `${base}/products/${license.PRODUCT_CODE}#plans`,
+			upgradePath: "/upgrade",
+		};
+	};
+	router.get(
+		"/upgrade",
+		async (req, res) => {
+			const out = licenseOut();
+			res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+			res.end(license.upgradePageHtml({ status: out, buyUrl: out.buyUrl, machineId: out.machineCode }));
+		},
+		{ public: true }
+	);
+	router.get("/api/v1/license", async (req, res) => sendJson(res, 200, licenseOut()), { role: "viewer" });
+	router.put(
+		"/api/v1/license",
+		async (req, res, { body }) => {
+			const tok = String(body?.license || "").trim();
+			const chk = license.verifyLicenseToken(tok);
+			if (chk.state !== "valid" && chk.state !== "grace") throw httpErr(400, chk.reason || "License 校验失败");
+			store.setSetting("license_token", tok);
+			audit(req, "license.install", chk.claims?.serial || chk.edition, { edition: chk.edition });
+			sendJson(res, 200, licenseOut());
+		},
+		{ role: "admin" }
+	);
+	router.post(
+		"/api/v1/license/activate",
+		async (req, res, { body }) => {
+			const email = String(body?.email || "").trim(), password = String(body?.password || ""), activationCode = String(body?.activationCode || body?.activation_code || "").trim();
+			if (!email || !password || !activationCode) throw httpErr(400, "请填写思锐云商店账号邮箱、密码和激活码");
+			let act;
+			try {
+				act = await license.activateOnline({ email, password, totp: String(body?.totp || "").trim(), activationCode, machineId: license.machineCode(config.dataDir || "ueps") });
+			} catch (e) {
+				throw httpErr(422, e.message || "在线激活失败");
+			}
+			const chk = license.verifyLicenseToken(act.license);
+			if (chk.state !== "valid" && chk.state !== "grace") throw httpErr(400, chk.reason || "签发的 License 校验失败");
+			store.setSetting("license_token", act.license);
+			audit(req, "license.activate", act.serial || chk.edition, { edition: chk.edition });
+			sendJson(res, 200, licenseOut());
+		},
+		{ role: "admin" }
+	);
+	router.del(
+		"/api/v1/license",
+		async (req, res) => {
+			store.setSetting("license_token", "");
+			audit(req, "license.remove", "community");
+			sendJson(res, 200, licenseOut());
+		},
+		{ role: "admin" }
+	);
+
 	/* ------------------------------------------------------------- 程序 */
 	router.get(
 		"/api/v1/programs",
@@ -256,6 +326,10 @@ function registerApi(router, ctx) {
 	router.post(
 		"/api/v1/programs",
 		async (req, res, { body }) => {
+			const lim = license.currentLicense(store).limits;
+			if (lim.maxPrograms > 0 && store.listPrograms().length >= lim.maxPrograms) {
+				throw httpErr(402, license.upgradeHint(`超过 ${lim.maxPrograms} 个应用配置`));
+			}
 			const p = store.createProgram(body);
 			scheduler.loadPrograms();
 			audit(req, "program.create", p.id, body);

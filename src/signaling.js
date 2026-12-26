@@ -8,6 +8,7 @@ const WebSocketServer = WS.WebSocketServer || WS.Server;
 const { newId, normalizeIp, isPrivateIp, resolveRequestHost, ipInList } = require("./util.js");
 const { buildIceServers, normalizeServers } = require("../lib/turn-tcp.js");
 const { verifyJwt, parseCookies, hasRole } = require("./auth.js");
+const license = require("./license.js");
 
 const crypto = require("crypto");
 
@@ -272,6 +273,11 @@ class Signaling {
 					} catch {}
 				}
 			}
+		}
+		const lim = license.currentLicense(this.store).limits;
+		if (lim.maxViewers > 0 && this.players.size >= lim.maxViewers) {
+			safeSend(ws, `! ${license.upgradeHint(`超过 ${lim.maxViewers} 路并发观众会话`)}`);
+			return ws.close(4008, "license viewer limit");
 		}
 		this.players.set(p.id, p);
 

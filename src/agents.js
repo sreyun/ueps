@@ -5,6 +5,7 @@
  */
 const { EventEmitter } = require("events");
 const { normalizeIp } = require("./util.js");
+const license = require("./license.js");
 
 const DUPLICATE_STALE_MS = 15 * 1000; // Agent 每 5 秒上报一次：超过 15 秒没有上报的旧连接视为已失效
 
@@ -136,6 +137,16 @@ class AgentHub extends EventEmitter {
 
 	register(conn, info) {
 		const prev = this.agents.get(conn.machineId);
+		if (!prev) {
+			const lim = license.currentLicense(this.store).limits;
+			if (lim.maxMachines > 0 && this.agents.size >= lim.maxMachines) {
+				this.log.warn(`[agents] 拒绝渲染机 ${conn.machineId}：已达到当前授权上限（${lim.maxMachines} 台）`);
+				conn.ready = false;
+				conn.rejected = true;
+				conn.reject?.(4402, "license machine limit reached");
+				return;
+			}
+		}
 		if (prev && prev !== conn) {
 			// 连接建立时已检查过（signaling 返回 409）；这里兜底两个 Agent 几乎同时接入的情况
 			const holder = conn.local ? null : this.conflictFor(conn.machineId, conn.ip);
