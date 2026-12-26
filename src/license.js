@@ -65,6 +65,11 @@ function loadEnvLicense(env = process.env) {
 
 function parseTime(v) {
 	if (!v) return null;
+	if (typeof v === "number" && Number.isFinite(v) && v > 0) return new Date(v < 1e12 ? v * 1000 : v);
+	if (typeof v === "string" && /^\d+$/.test(v.trim())) {
+		const n = Number(v.trim());
+		return n > 0 ? new Date(n < 1e12 ? n * 1000 : n) : null;
+	}
 	if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
 		const d = new Date(`${v.trim()}T23:59:59+08:00`);
 		return Number.isNaN(d.getTime()) ? null : d;
@@ -76,7 +81,7 @@ function parseTime(v) {
 function limitsFor(edition, claims) {
 	if (edition === "enterprise") return ENTERPRISE_LIMITS;
 	if (edition === "pro") {
-		const m = Number(claims?.limits?.machines || claims?.limits?.max_machines);
+		const m = Number(claims?.limits?.max_render_nodes || claims?.limits?.machines || claims?.limits?.max_machines);
 		return Number.isFinite(m) && m > 0 ? Object.freeze({ ...PRO_LIMITS, maxMachines: m }) : PRO_LIMITS;
 	}
 	return COMMUNITY_LIMITS;
@@ -85,7 +90,8 @@ function limitsFor(edition, claims) {
 function verifyLicenseToken(token, { keys = trustedPublicKeys(), now = new Date() } = {}) {
 	const clean = String(token || "").replace(/\s+/g, "");
 	if (!clean) return { edition: "community", state: "unlicensed", reason: "", limits: COMMUNITY_LIMITS, claims: null };
-	const parts = clean.split(".");
+	let parts = clean.split(".");
+	if (parts.length === 3 && /^[A-Z0-9_-]+-LIC\d+$/i.test(parts[0])) parts = parts.slice(1);
 	if (parts.length !== 2) return { edition: "community", state: "invalid", reason: "License 格式无效", limits: COMMUNITY_LIMITS, claims: null };
 	let bodyBuf, sigBuf, claims;
 	try {
