@@ -12,6 +12,27 @@
 - [工作原理](#工作原理) · [特性](#特性) · [下载](#下载) · [快速开始](#快速开始) · [接入渲染机](#接入渲染机) · [访问地址与嵌入](#访问地址与嵌入) · [端口](#端口) · [文档](#文档) · [构建与发布](#构建与发布) · [开发](#开发)
 - [在线演示](https://ueps.demo.sreyun.com) · [产品主页](https://www.sreyun.com/product/ueps.html) · 由 [思锐云 SREYUN](https://www.sreyun.com) 出品
 
+<!--  -->
+## 在线演示与最新版本（v1.5.4）
+
+- **在线体验**：https://ueps.demo.sreyun.com/admin/ （管理后台（`/admin/`）密码：`Demo@2026`（观众首页：`https://ueps.demo.sreyun.com/`））
+- **产品官网**：https://www.sreyun.com/product/ueps.html · **全部产品演示中心**：https://index.demo.sreyun.com
+- **近期迭代亮点**：
+- `v1.5.4` 修复 Linux 渲染机实例退出后残留子进程问题，按实例标记完整清理全部子孙进程
+- `v1.5.3` 新增部署自检（服务端 + 浏览器外网双视角），自动识别反代拦截 TURN 并支持一键修复
+- `v1.5.1–v1.5.2` 支持公开演示模式一键登录与观众首页直达管理后台入口，优化移动端登录适配
+
+### 界面预览（最新版演示环境实拍）
+
+![UEPS 集群总览](docs/images/demo-dashboard.png)
+
+![UEPS 程序与访问管理](docs/images/demo-programs.png)
+
+![UEPS 渲染机与 GPU 调度](docs/images/demo-machines.png)
+
+![UEPS 观众会话监控](docs/images/demo-sessions.png)
+<!--  -->
+
 ## 工作原理
 
 ```mermaid
