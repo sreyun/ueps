@@ -15,8 +15,8 @@
 <!--  -->
 ## 在线演示与最新版本（v1.5.4）
 
-- **在线体验**：https://ueps.demo.sreyun.com/admin/ （管理后台（`/admin/`）密码：`Demo@2026`（观众首页：`https://ueps.demo.sreyun.com/`））
-- **产品官网**：https://www.sreyun.com/product/ueps.html · **全部产品演示中心**：https://index.demo.sreyun.com
+- **在线体验**：https://ueps.demo.sreyun.com/admin/ （演示账号：`demo` / 密码：`sreyun.com@2026`（观众首页：`https://ueps.demo.sreyun.com/`））
+- **思锐云官网**：https://www.sreyun.com · **全部产品演示中心**：https://index.demo.sreyun.com
 - **近期迭代亮点**：
 - `v1.5.4` 修复 Linux 渲染机实例退出后残留子进程问题，按实例标记完整清理全部子孙进程
 - `v1.5.3` 新增部署自检（服务端 + 浏览器外网双视角），自动识别反代拦截 TURN 并支持一键修复
