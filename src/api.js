@@ -250,7 +250,7 @@ function registerApi(router, ctx) {
 			perpetual: !!st.perpetual,
 			limits: st.limits,
 			machineCode: license.machineCode(config.dataDir || "ueps"),
-			buyUrl: `${base}/products/${license.PRODUCT_CODE}#plans`,
+			buyUrl: `${base}/portal/products/${license.PRODUCT_CODE}`,
 			upgradePath: "/upgrade",
 		};
 	};
@@ -260,6 +260,14 @@ function registerApi(router, ctx) {
 			const out = licenseOut();
 			res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
 			res.end(license.upgradePageHtml({ status: out, buyUrl: out.buyUrl, machineId: out.machineCode }));
+		},
+		{ public: true }
+	);
+	router.get(
+		"/upgrade.js",
+		async (req, res) => {
+			res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store" });
+			res.end(license.upgradePageJs());
 		},
 		{ public: true }
 	);
@@ -280,7 +288,8 @@ function registerApi(router, ctx) {
 		"/api/v1/license/activate",
 		async (req, res, { body }) => {
 			const email = String(body?.email || "").trim(), password = String(body?.password || ""), activationCode = String(body?.activationCode || body?.activation_code || "").trim();
-			if (!email || !password || !activationCode) throw httpErr(400, "请填写思锐云商店账号邮箱、密码和激活码");
+			if (!activationCode) throw httpErr(400, "请输入 20 位激活码");
+			if ((email && !password) || (!email && password)) throw httpErr(400, "使用账号密码模式时，请同时填写思锐云商城邮箱与密码");
 			let act;
 			try {
 				act = await license.activateOnline({ email, password, totp: String(body?.totp || "").trim(), activationCode, machineId: license.machineCode(config.dataDir || "ueps") });

@@ -187,6 +187,7 @@ function Layout({ route }) {
 				})}
 			</nav>
 			<div class="side-foot">
+				<a href="/upgrade" style="display:flex;align-items:center;justify-content:space-between;padding:8px 10px;margin-bottom:8px;border-radius:8px;background:rgba(37,99,235,0.14);border:1px solid rgba(59,130,246,0.35);color:inherit;text-decoration:none;font-size:12px;font-weight:600"><span><${Icon} name="shield" size=${15} /> 授权与升级</span><span>↗</span></a>
 				<div class=${"live " + (s.connected ? "on" : "")}>${s.connected ? "实时连接正常" : "实时连接断开，重连中…"}</div>
 				${s.version && html`<div class="muted">v${s.version}</div>`}
 			</div>
