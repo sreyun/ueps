@@ -61,5 +61,10 @@ test("UEPS upgrade page complies with strict script-src self CSP and sends X-PS-
 	assert.ok(!/<script(?![^>]*src=)/i.test(html), "must not embed inline script");
 	assert.ok(!/\sonclick=/i.test(html), "must not use inline onclick");
 	assert.match(html, /\/upgrade\.js/);
+	assert.match(html, /¥4,995/);
 	assert.match(lic.upgradePageJs(), /X-PS-Request/);
+
+	const actHtml = lic.upgradePageHtml({ status: { edition: "pro", state: "valid", perpetual: true, customer: "Acme", serial: "UE-1", limits: lic.PRO_LIMITS }, buyUrl: "https://store.sreyun.com/portal/products/ueps", machineId: "MC-TEST123456" });
+	assert.match(actHtml, /已激活 · Pro 专业版/);
+	assert.doesNotMatch(actHtml, /¥4,995|¥999|store\.sreyun\.com/);
 });

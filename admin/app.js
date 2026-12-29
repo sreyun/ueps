@@ -68,22 +68,80 @@ function ThemeToggle() {
 	return html`<button type="button" class="icon" onClick=${click} title=${`主题：${THEMES[t][1]}（点击切换为${THEMES[next][1]}）`} aria-label="切换主题"><${Icon} name=${THEMES[t][0]} size=${18} /></button>`;
 }
 
+const psCred = (() => {
+	const PREF = "ps.login.rem", DATA = "ps.login.cred", DB = "ps-secure-cred", ST = "keys";
+	const canCrypt = () => !!(window.isSecureContext && window.crypto?.subtle && window.indexedDB);
+	const b64 = (buf) => { const b = new Uint8Array(buf); let s = ""; for (let i = 0; i < b.length; i++) s += String.fromCharCode(b[i]); return btoa(s); };
+	const unb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+	const getKey = (create) => new Promise((res, rej) => {
+		const req = indexedDB.open(DB, 1);
+		req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(ST)) req.result.createObjectStore(ST); };
+		req.onerror = () => rej(req.error);
+		req.onsuccess = () => {
+			const db = req.result;
+			const q = db.transaction(ST, "readonly").objectStore(ST).get("k");
+			q.onsuccess = () => {
+				if (q.result || !create) { db.close(); res(q.result || null); return; }
+				crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]).then((k) => {
+					const tx = db.transaction(ST, "readwrite"); tx.objectStore(ST).put(k, "k");
+					tx.oncomplete = () => { db.close(); res(k); }; tx.onerror = () => { db.close(); rej(tx.error); };
+				}, (err) => { db.close(); rej(err); });
+			};
+			q.onerror = () => { db.close(); rej(q.error); };
+		};
+	});
+	return {
+		pref: () => { try { return localStorage.getItem(PREF) === "1"; } catch { return false; } },
+		async load() {
+			try {
+				if (localStorage.getItem(PREF) !== "1") return null;
+				const raw = localStorage.getItem(DATA); if (!raw) return null;
+				const o = JSON.parse(raw);
+				if (!o || !o.u || (o.exp && Date.now() > o.exp)) { this.clear(); return null; }
+				if (!o.iv || !o.ct || !canCrypt()) return { u: o.u, p: "" };
+				const k = await getKey(false); if (!k) return { u: o.u, p: "" };
+				const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: unb64(o.iv) }, k, unb64(o.ct));
+				return { u: o.u, p: new TextDecoder().decode(pt) };
+			} catch { return null; }
+		},
+		async save(rem, u, p) {
+			try {
+				localStorage.setItem(PREF, rem ? "1" : "0");
+				if (!rem || !u) { this.clear(); return; }
+				const exp = Date.now() + 30 * 86400000;
+				if (!canCrypt() || !p) { localStorage.setItem(DATA, JSON.stringify({ u, exp })); return; }
+				const k = await getKey(true), iv = crypto.getRandomValues(new Uint8Array(12));
+				const ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, k, new TextEncoder().encode(p));
+				localStorage.setItem(DATA, JSON.stringify({ u, iv: b64(iv), ct: b64(ct), exp }));
+			} catch {}
+		},
+		forgetPw(u) { try { if (localStorage.getItem(PREF) === "1" && u) localStorage.setItem(DATA, JSON.stringify({ u, exp: Date.now() + 30 * 86400000 })); } catch {} },
+		clear() { try { localStorage.removeItem(DATA); localStorage.setItem(PREF, "0"); } catch {} },
+	};
+})();
+
 function Login() {
 	const s = useStore();
 	const [u, setU] = useState(localStorage.getItem("ps.lastUser") || "admin");
 	const [p, setP] = useState("");
+	const [remember, setRemember] = useState(psCred.pref);
+	const [hasSaved, setHasSaved] = useState(false);
 	const [code, setCode] = useState("");
 	const [needCode, setNeedCode] = useState(false);
 	const [err, setErr] = useState(s.sessionExpired ? "登录已过期或已在其它地方退出，请重新登录" : "");
 	const [busy, setBusy] = useState(false);
 	const [demo, setDemo] = useState(null); // 演示环境：登录页显示演示账号
 	useEffect(() => {
+		psCred.load().then((c) => {
+			if (c && c.u) { setU(c.u); if (c.p) setP(c.p); setRemember(true); setHasSaved(true); }
+		});
 		fetch("/api/v1/auth/demo")
 			.then((r) => (r.ok ? r.json() : null))
 			.then((d) => d?.enable && setDemo(d))
 			.catch(() => {});
 	}, []);
-	const login = async (user, pass) => {
+	const clearSaved = () => { psCred.clear(); setU(""); setP(""); setRemember(false); setHasSaved(false); };
+	const login = async (user, pass, skipSave = false) => {
 		if (busy) return;
 		setBusy(true);
 		setErr("");
@@ -95,8 +153,12 @@ function Login() {
 			});
 			const r = await res.json().catch(() => ({}));
 			if (res.status === 401 && r.totpRequired) return setNeedCode(true); // 第二步：输入两步验证码
-			if (!res.ok) throw new Error(r.error || `登录失败（${res.status}）`);
+			if (!res.ok) {
+				if (res.status === 401) { psCred.forgetPw(user); setHasSaved(false); }
+				throw new Error(r.error || `登录失败（${res.status}）`);
+			}
 			localStorage.setItem("ps.lastUser", user);
+			if (!skipSave) await psCred.save(remember, user, pass);
 			const me = await api("GET", "/auth/me");
 			store.set({ user: me.user, mustChangePassword: me.mustChangePassword, version: me.version, publicBaseUrl: me.publicBaseUrl, sessionExpired: false });
 			if (me.mustChangePassword) location.hash = "#/account";
@@ -108,7 +170,7 @@ function Login() {
 		}
 	};
 	const submit = (e) => (e.preventDefault(), login(u.trim(), p));
-	const demoLogin = () => (setU(demo.username), setP(demo.password), login(demo.username, demo.password));
+	const demoLogin = () => (setU(demo.username), setP(demo.password), login(demo.username, demo.password, true));
 	return html`<div class="login">
 		<div class="login-theme"><${ThemeToggle} /></div>
 		<form class="login-card" onSubmit=${submit}>
@@ -119,7 +181,14 @@ function Login() {
 						<input inputmode="numeric" autocomplete="one-time-code" maxlength="6" value=${code} onInput=${(e) => setCode(e.target.value.replace(/\D/g, ""))} autofocus required />
 					<//>`
 				: html`<${Field} label="用户名"><input autocomplete="username" value=${u} onInput=${(e) => setU(e.target.value)} required /><//>
-						<${Field} label="口令"><input type="password" autocomplete="current-password" value=${p} onInput=${(e) => setP(e.target.value)} required autofocus /><//>`}
+						<${Field} label="口令"><input type="password" autocomplete="current-password" value=${p} onInput=${(e) => setP(e.target.value)} required autofocus /><//>
+						<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:-4px 0 12px;font-size:13px">
+							<label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer;margin:0">
+								<input type="checkbox" checked=${remember} onChange=${(e) => setRemember(e.target.checked)} />
+								<span>记住账号和密码</span>
+							</label>
+							${hasSaved && html`<button type="button" class="ghost" style="padding:2px 6px;font-size:12px" onClick=${clearSaved}>清除已保存</button>`}
+						</div>`}
 			${err && html`<div class="alert has-ico bad"><${Icon} name="xCircle" /><div>${err}</div></div>`}
 			<button class="primary block" disabled=${busy || (needCode && code.length !== 6)}>${busy ? "登录中…" : needCode ? "验证" : "登录"}</button>
 			${needCode && html`<button type="button" class="ghost block" onClick=${() => (setNeedCode(false), setCode(""), setErr(""))}>返回</button>`}
