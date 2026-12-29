@@ -11,6 +11,24 @@ const PRODUCT_CODE = "ueps";
 const DEFAULT_HUB_URL = "https://store.sreyun.com";
 const DEFAULT_PUBLIC_KEY = "Z7SAextubquL3yQYewhd5feMHtqg4Hs+sEChbhIE8pk=";
 const ED25519_SPKI_PREFIX = Buffer.from("302a300506032b6570032100", "hex");
+const CLOCK_SKEW_TOLERANCE_SEC = 300;
+const MAX_REPLACE_HOPS = 4;
+
+function decodeEd25519PubKey(b64) {
+	const s = String(b64 || "").trim();
+	if (!s) return null;
+	try {
+		const raw = Buffer.from(s, "base64");
+		if (raw.length !== 32) return null;
+		return crypto.createPublicKey({ key: Buffer.concat([ED25519_SPKI_PREFIX, raw]), format: "der", type: "spki" });
+	} catch {
+		return null;
+	}
+}
+
+function normalizeMachineCode(mc) {
+	return String(mc || "").trim().toUpperCase();
+}
 
 const COMMUNITY_LIMITS = Object.freeze({
 	maxMachines: 1,
@@ -65,18 +83,55 @@ function loadEnvLicense(env = process.env) {
 }
 
 function parseTime(v) {
-	if (!v) return null;
-	if (typeof v === "number" && Number.isFinite(v) && v > 0) return new Date(v < 1e12 ? v * 1000 : v);
-	if (typeof v === "string" && /^\d+$/.test(v.trim())) {
-		const n = Number(v.trim());
-		return n > 0 ? new Date(n < 1e12 ? n * 1000 : n) : null;
+	if (v === undefined || v === null || v === "") return { date: null, invalid: false };
+	if (typeof v === "number") {
+		if (!Number.isFinite(v) || v < 0) return { date: null, invalid: true };
+		if (v === 0) return { date: null, invalid: false };
+		return { date: new Date(v < 1e12 ? v * 1000 : v), invalid: false };
 	}
-	if (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v.trim())) {
-		const d = new Date(`${v.trim()}T23:59:59+08:00`);
-		return Number.isNaN(d.getTime()) ? null : d;
+	if (typeof v === "string") {
+		const t = v.trim();
+		if (!t) return { date: null, invalid: false };
+		if (/^-\d+$/.test(t)) return { date: null, invalid: true };
+		if (/^\d+$/.test(t)) {
+			const n = Number(t);
+			return n > 0 ? { date: new Date(n < 1e12 ? n * 1000 : n), invalid: false } : { date: null, invalid: false };
+		}
+		if (/^\d{4}-\d{2}-\d{2}$/.test(t)) {
+			const d = new Date(`${t}T23:59:59+08:00`);
+			return Number.isNaN(d.getTime()) ? { date: null, invalid: true } : { date: d, invalid: false };
+		}
 	}
 	const d = new Date(v);
-	return Number.isNaN(d.getTime()) ? null : d;
+	return Number.isNaN(d.getTime()) ? { date: null, invalid: true } : { date: d, invalid: false };
+}
+
+function verifySigWithEntries(keys, keyEntries, kid, bufs, sigBuf) {
+	const entries = Array.isArray(keyEntries) ? keyEntries : [];
+	const cleanKid = String(kid || "").trim();
+	const tryKey = (k) => bufs.some((b) => {
+		try { return crypto.verify(null, b, k, sigBuf); } catch { return false; }
+	});
+	if (cleanKid && entries.length > 0) {
+		for (const e of entries) {
+			if (String(e?.kid || "").trim() !== cleanKid) continue;
+			if (String(e?.status || "").trim().toLowerCase() === "revoked") {
+				return { ok: false, reason: "签发该 License 的密钥已被吊销，请重新获取有效 License" };
+			}
+			const pk = decodeEd25519PubKey(e?.public_key);
+			if (pk && tryKey(pk)) return { ok: true, reason: "" };
+			return { ok: false, reason: "签名无效或不是思锐云官方公钥签发的 License" };
+		}
+	}
+	for (const k of keys) {
+		if (tryKey(k)) return { ok: true, reason: "" };
+	}
+	for (const e of entries) {
+		if (String(e?.status || "").trim().toLowerCase() === "revoked") continue;
+		const pk = decodeEd25519PubKey(e?.public_key);
+		if (pk && tryKey(pk)) return { ok: true, reason: "" };
+	}
+	return { ok: false, reason: "签名无效或不是思锐云官方公钥签发的 License" };
 }
 
 function escHtml(s) {
@@ -97,7 +152,7 @@ function limitsFor(edition, claims) {
 	return COMMUNITY_LIMITS;
 }
 
-function verifyLicenseToken(token, { keys = trustedPublicKeys(), now = new Date() } = {}) {
+function verifyLicenseToken(token, { keys = trustedPublicKeys(), keyEntries = [], machineId = "", now = new Date(), hwmUnix = 0 } = {}) {
 	const clean = String(token || "").replace(/\s+/g, "");
 	if (!clean) return { edition: "community", state: "unlicensed", reason: "", limits: COMMUNITY_LIMITS, claims: null };
 	let parts = clean.split(".");
@@ -115,18 +170,28 @@ function verifyLicenseToken(token, { keys = trustedPublicKeys(), now = new Date(
 		return { edition: "community", state: "invalid", reason: "License 签名无效", limits: COMMUNITY_LIMITS, claims: null };
 	}
 	const payloadStrBuf = Buffer.from(parts[0], "utf8");
-	const verified = keys.some((k) => {
-		try { return crypto.verify(null, bodyBuf, k, sigBuf) || crypto.verify(null, payloadStrBuf, k, sigBuf); } catch { return false; }
-	});
-	if (!verified) return { edition: "community", state: "invalid", reason: "签名无效或不是思锐云官方公钥签发的 License", limits: COMMUNITY_LIMITS, claims: null };
+	const sigRes = verifySigWithEntries(keys, keyEntries, claims.kid, [bodyBuf, payloadStrBuf], sigBuf);
+	if (!sigRes.ok) return { edition: "community", state: "invalid", reason: sigRes.reason, limits: COMMUNITY_LIMITS, claims: null };
 	if (claims.product && String(claims.product).toLowerCase() !== PRODUCT_CODE) {
 		return { edition: "community", state: "invalid", reason: `该 License 属于其他产品（${claims.product}）`, limits: COMMUNITY_LIMITS, claims };
 	}
+	const boundMc = normalizeMachineCode(claims.install_id || claims.machine_code || "");
+	if (boundMc && machineId && boundMc !== normalizeMachineCode(machineId)) {
+		return { edition: "community", state: "invalid", reason: "该 License 绑定的机器码与本机不一致", limits: COMMUNITY_LIMITS, claims };
+	}
+	const nowSec = Math.floor(now.getTime() / 1000);
+	const issuedAt = Number(claims.issued_at || 0);
+	if ((hwmUnix > 0 && nowSec + CLOCK_SKEW_TOLERANCE_SEC < Number(hwmUnix)) ||
+		(Number.isFinite(issuedAt) && issuedAt > 0 && issuedAt > nowSec + CLOCK_SKEW_TOLERANCE_SEC)) {
+		return { edition: "community", state: "clock_tampered", clockTampered: true, reason: "检测到系统时钟异常回拨或偏移，已平滑回退至开源社区版，请校准服务器时间", limits: COMMUNITY_LIMITS, claims };
+	}
 	const rawEd = String(claims.edition || claims.plan || "pro").toLowerCase();
 	const edition = rawEd.startsWith("enterprise") ? "enterprise" : rawEd.startsWith("community") || rawEd.startsWith("free") ? "community" : "pro";
-	const parsedExp = parseTime(claims.expires_at || claims.expires);
-	const perpetual = claims.perpetual === true || !parsedExp;
-	const expiresAt = perpetual ? null : parsedExp;
+	const rawExpVal = claims.expires_at !== undefined && claims.expires_at !== null && claims.expires_at !== "" ? claims.expires_at : claims.expires;
+	const parsedExp = parseTime(rawExpVal);
+	if (parsedExp.invalid) return { edition: "community", state: "invalid", reason: "License 到期时间字段无效", limits: COMMUNITY_LIMITS, claims };
+	const perpetual = claims.perpetual === true || !parsedExp.date;
+	const expiresAt = perpetual ? null : parsedExp.date;
 	const graceDays = Number.isFinite(Number(claims.grace_days)) ? Math.max(0, Math.min(90, Number(claims.grace_days))) : 7;
 	if (!perpetual && expiresAt) {
 		const graceUntil = new Date(expiresAt.getTime() + graceDays * 86400 * 1000);
@@ -153,12 +218,21 @@ function isBypassed(env = process.env) {
 	return false;
 }
 
-function currentLicense(store, env = process.env) {
+function currentLicense(store, env = process.env, machineId = "") {
 	if (isBypassed(env)) {
 		return { edition: "pro", state: "demo", reason: "演示/测试模式已开放 Pro 额度", limits: ENTERPRISE_LIMITS, claims: null };
 	}
 	const saved = (store && typeof store.getSetting === "function" ? store.getSetting("license_token", "") : "") || loadEnvLicense(env);
-	return verifyLicenseToken(saved, { keys: trustedPublicKeys(env) });
+	const now = new Date();
+	const nowSec = Math.floor(now.getTime() / 1000);
+	let hwm = Number(store && typeof store.getSetting === "function" ? store.getSetting("license_clock_hwm", "0") : 0) || 0;
+	if (nowSec > hwm && nowSec + CLOCK_SKEW_TOLERANCE_SEC >= hwm) {
+		hwm = nowSec;
+		if (store && typeof store.setSetting === "function") {
+			try { store.setSetting("license_clock_hwm", String(nowSec)); } catch {}
+		}
+	}
+	return verifyLicenseToken(saved, { keys: trustedPublicKeys(env), machineId, now, hwmUnix: hwm });
 }
 
 function machineCode(seed = "") {
@@ -166,33 +240,104 @@ function machineCode(seed = "") {
 	return `MC-${h}`;
 }
 
+async function hubFetchJson(url, { method = "POST", body = null, bearer = "", timeoutMs = 15000 } = {}) {
+	const headers = { "User-Agent": `${PRODUCT_CODE}-licclient/3` };
+	if (body !== null) headers["Content-Type"] = "application/json";
+	if (bearer) headers.Authorization = `Bearer ${bearer}`;
+	const res = await fetch(url, {
+		method,
+		headers,
+		body: body !== null ? JSON.stringify(body) : undefined,
+		redirect: "manual",
+		signal: AbortSignal.timeout(timeoutMs),
+	});
+	if (res.status >= 300 && res.status < 400) {
+		throw new Error(`授权服务重定向被拒绝（HTTP ${res.status}）`);
+	}
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) throw new Error(data?.error?.message || `授权服务请求失败（HTTP ${res.status}）`);
+	return data;
+}
+
+async function fetchPublicKeys(baseUrl = hubUrl()) {
+	const base = (baseUrl || DEFAULT_HUB_URL).replace(/\/+$/, "");
+	const data = await hubFetchJson(`${base}/api/v1/products/${PRODUCT_CODE}/public-keys`, { method: "GET" });
+	return Array.isArray(data) ? data : [];
+}
+
 async function activateOnline({ email = "", password = "", totp = "", activationCode, machineId, machineName = os.hostname() || "UEPS", baseUrl = hubUrl() }) {
 	const base = (baseUrl || DEFAULT_HUB_URL).replace(/\/+$/, "");
 	if (!email && !password) {
-		const actRes = await fetch(`${base}/api/v1/client/activate-code`, {
-			method: "POST",
-			headers: { "Content-Type": "application/json", "User-Agent": `${PRODUCT_CODE}-licclient/2` },
-			body: JSON.stringify({ product: PRODUCT_CODE, activation_code: activationCode, machine_code: machineId, machine_name: machineName }),
+		const actData = await hubFetchJson(`${base}/api/v1/client/activate-code`, {
+			body: { product: PRODUCT_CODE, activation_code: activationCode, machine_code: machineId, machine_name: machineName },
 		});
-		const actData = await actRes.json().catch(() => ({}));
-		if (!actRes.ok || !actData.file) throw new Error(actData?.error?.message || `在线激活失败（HTTP ${actRes.status}）`);
-		return { serial: actData.serial || "", license: actData.file };
+		if (!actData.file) throw new Error("思锐云商店未返回有效的 License 文件");
+		return { serial: actData.serial || "", license: actData.file, verifyToken: String(actData.verify_token || "").trim() };
 	}
-	const loginRes = await fetch(`${base}/api/v1/client/login`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "User-Agent": `${PRODUCT_CODE}-licclient/2` },
-		body: JSON.stringify({ email, password, totp_code: totp, label: `${PRODUCT_CODE}@${machineName}` }),
+	const loginData = await hubFetchJson(`${base}/api/v1/client/login`, {
+		body: { email, password, totp_code: totp, label: `${PRODUCT_CODE}@${machineName}` },
 	});
-	const loginData = await loginRes.json().catch(() => ({}));
-	if (!loginRes.ok || !loginData.token) throw new Error(loginData?.error?.message || `商店登录失败（HTTP ${loginRes.status}）`);
-	const actRes = await fetch(`${base}/api/v1/client/activate`, {
-		method: "POST",
-		headers: { "Content-Type": "application/json", "User-Agent": `${PRODUCT_CODE}-licclient/2`, Authorization: `Bearer ${loginData.token}` },
-		body: JSON.stringify({ product: PRODUCT_CODE, activation_code: activationCode, machine_code: machineId, machine_name: machineName }),
+	if (!loginData.token) throw new Error("思锐云商店登录未返回有效令牌");
+	const actData = await hubFetchJson(`${base}/api/v1/client/activate`, {
+		bearer: loginData.token,
+		body: { product: PRODUCT_CODE, activation_code: activationCode, machine_code: machineId, machine_name: machineName },
 	});
-	const actData = await actRes.json().catch(() => ({}));
-	if (!actRes.ok || !actData.file) throw new Error(actData?.error?.message || `在线激活失败（HTTP ${actRes.status}）`);
-	return { serial: actData.serial || "", license: actData.file };
+	if (!actData.file) throw new Error("思锐云商店未返回有效的 License 文件");
+	return { serial: actData.serial || "", license: actData.file, verifyToken: String(actData.verify_token || loginData.token || "").trim() };
+}
+
+function verifyReceiptMessage(serial, machineId, status, replacedBy, nonce, serverTime) {
+	return Buffer.from(
+		`verify|v1|${PRODUCT_CODE}|${String(serial || "").trim().toUpperCase()}|${normalizeMachineCode(machineId)}|${status}|${String(replacedBy || "").trim().toUpperCase()}|${nonce}|${Math.trunc(Number(serverTime))}`,
+		"utf8"
+	);
+}
+
+function verifyReceipt(res, { serial, machineId, expectedNonce, keys = trustedPublicKeys(), keyEntries = [], now = new Date() }) {
+	const proof = String(res?.proof || "").trim();
+	const serverTime = Number(res?.server_time || 0);
+	if (!proof || !Number.isFinite(serverTime) || serverTime <= 0 || String(res?.nonce || "") !== expectedNonce) {
+		throw new Error("思锐云在线校验回执签名无效或已过期");
+	}
+	const nowSec = Math.floor(now.getTime() / 1000);
+	if (Math.abs(nowSec - serverTime) > CLOCK_SKEW_TOLERANCE_SEC) {
+		throw new Error("思锐云在线校验回执时间戳偏差过大");
+	}
+	let sigBuf;
+	try { sigBuf = Buffer.from(proof, "base64url"); } catch { throw new Error("思锐云在线校验回执签名格式错误"); }
+	if (sigBuf.length !== 64) throw new Error("思锐云在线校验回执签名长度错误");
+	const msg = verifyReceiptMessage(serial, machineId, String(res?.status || ""), String(res?.replaced_by || ""), expectedNonce, serverTime);
+	const sigRes = verifySigWithEntries(keys, keyEntries, res?.key_id, [msg], sigBuf);
+	if (!sigRes.ok) throw new Error(sigRes.reason);
+}
+
+async function verifyOnlineWithProof({ serial, machineId, bearer, baseUrl = hubUrl(), keys = trustedPublicKeys(), keyEntries = [], now = new Date() }) {
+	const base = (baseUrl || DEFAULT_HUB_URL).replace(/\/+$/, "");
+	if (!bearer) throw new Error("缺少设备验证令牌");
+	let curSerial = String(serial || "").trim();
+	for (let hop = 0; hop < MAX_REPLACE_HOPS; hop++) {
+		const nonce = crypto.randomBytes(24).toString("base64url");
+		const res = await hubFetchJson(`${base}/api/v1/client/verify`, {
+			bearer,
+			body: { product: PRODUCT_CODE, serial: curSerial, machine_code: machineId, nonce },
+		});
+		verifyReceipt(res, { serial: curSerial, machineId, expectedNonce: nonce, keys, keyEntries, now });
+		if (res.status === "replaced" && String(res.replaced_by || "").trim()) {
+			curSerial = String(res.replaced_by).trim();
+			continue;
+		}
+		return res;
+	}
+	throw new Error("授权替换链条过长");
+}
+
+async function deactivateOnline({ serial, machineId, bearer, baseUrl = hubUrl() }) {
+	const base = (baseUrl || DEFAULT_HUB_URL).replace(/\/+$/, "");
+	if (!base || !bearer || !serial) return;
+	await hubFetchJson(`${base}/api/v1/client/deactivate`, {
+		bearer,
+		body: { product: PRODUCT_CODE, serial, machine_code: machineId },
+	});
 }
 
 function upgradeHint(featureDesc) {
@@ -552,7 +697,12 @@ module.exports = {
 	signLicenseToken,
 	currentLicense,
 	machineCode,
+	fetchPublicKeys,
 	activateOnline,
+	verifyReceiptMessage,
+	verifyReceipt,
+	verifyOnlineWithProof,
+	deactivateOnline,
 	upgradeHint,
 	upgradePageHtml,
 	upgradePageJs,

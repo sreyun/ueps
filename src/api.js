@@ -276,7 +276,8 @@ function registerApi(router, ctx) {
 		"/api/v1/license",
 		async (req, res, { body }) => {
 			const tok = String(body?.license || "").trim();
-			const chk = license.verifyLicenseToken(tok);
+			const mc = license.machineCode(config.dataDir || "ueps");
+			const chk = license.verifyLicenseToken(tok, { machineId: mc });
 			if (chk.state !== "valid" && chk.state !== "grace") throw httpErr(400, chk.reason || "License 校验失败");
 			store.setSetting("license_token", tok);
 			audit(req, "license.install", chk.claims?.serial || chk.edition, { edition: chk.edition });
@@ -290,15 +291,17 @@ function registerApi(router, ctx) {
 			const email = String(body?.email || "").trim(), password = String(body?.password || ""), activationCode = String(body?.activationCode || body?.activation_code || "").trim();
 			if (!activationCode) throw httpErr(400, "请输入 20 位激活码");
 			if ((email && !password) || (!email && password)) throw httpErr(400, "使用账号密码模式时，请同时填写思锐云商城邮箱与密码");
+			const mc = license.machineCode(config.dataDir || "ueps");
 			let act;
 			try {
-				act = await license.activateOnline({ email, password, totp: String(body?.totp || "").trim(), activationCode, machineId: license.machineCode(config.dataDir || "ueps") });
+				act = await license.activateOnline({ email, password, totp: String(body?.totp || "").trim(), activationCode, machineId: mc });
 			} catch (e) {
 				throw httpErr(422, e.message || "在线激活失败");
 			}
-			const chk = license.verifyLicenseToken(act.license);
+			const chk = license.verifyLicenseToken(act.license, { machineId: mc });
 			if (chk.state !== "valid" && chk.state !== "grace") throw httpErr(400, chk.reason || "签发的 License 校验失败");
 			store.setSetting("license_token", act.license);
+			if (act.verifyToken) store.setSetting("license_verify_token", act.verifyToken);
 			audit(req, "license.activate", act.serial || chk.edition, { edition: chk.edition });
 			sendJson(res, 200, licenseOut());
 		},
@@ -307,7 +310,13 @@ function registerApi(router, ctx) {
 	router.del(
 		"/api/v1/license",
 		async (req, res) => {
+			const vtok = store.getSetting("license_verify_token", "");
+			const cur = licenseOut();
+			if (vtok && cur.serial) {
+				try { await license.deactivateOnline({ serial: cur.serial, machineId: cur.machineCode, bearer: vtok }); } catch {}
+			}
 			store.setSetting("license_token", "");
+			store.setSetting("license_verify_token", "");
 			audit(req, "license.remove", "community");
 			sendJson(res, 200, licenseOut());
 		},
