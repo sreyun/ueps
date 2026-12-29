@@ -185,7 +185,6 @@ function Layout({ route }) {
 							)}`
 					);
 				})}
-				<a href="/upgrade" title="商业授权、20 位激活码在线激活与内网离线 .lic 导入"><${Icon} name="shield" size=${18} />授权与升级<em class="pill">↗</em></a>
 			</nav>
 			<div class="side-foot">
 				<div class=${"live " + (s.connected ? "on" : "")}>${s.connected ? "实时连接正常" : "实时连接断开，重连中…"}</div>

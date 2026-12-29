@@ -87,7 +87,12 @@ function limitsFor(edition, claims) {
 	if (edition === "enterprise") return ENTERPRISE_LIMITS;
 	if (edition === "pro") {
 		const m = Number(claims?.limits?.max_render_nodes || claims?.limits?.machines || claims?.limits?.max_machines);
-		return Number.isFinite(m) && m > 0 ? Object.freeze({ ...PRO_LIMITS, maxMachines: m }) : PRO_LIMITS;
+		const p = Number(claims?.limits?.max_programs || claims?.limits?.programs);
+		return Object.freeze({
+			...PRO_LIMITS,
+			maxMachines: Number.isFinite(m) && m > 0 ? m : PRO_LIMITS.maxMachines,
+			maxPrograms: Number.isFinite(p) && p > 0 ? p : PRO_LIMITS.maxPrograms,
+		});
 	}
 	return COMMUNITY_LIMITS;
 }
@@ -340,20 +345,20 @@ details.legacy summary{cursor:pointer;font-size:12px;color:var(--muted);user-sel
       <div class="plan-sub">永久买断，含 12 个月升级维护</div>
       <div class="price">¥19,800<small>/ 买断</small></div>
       <ul class="feat">
-        <li>永久有效 Ed25519 商业授权</li>
-        <li>专为内网展厅 / 孪生项目交付</li>
-        <li>离线 .lic 断网长期稳定运行</li>
+        <li>1 个网关 · 至多 5 台渲染机 · 不限观众并发 · 100 应用</li>
+        <li>永久有效 Ed25519 商业授权与一键部署自检</li>
+        <li>离线 .lic 断网长期稳定运行，开放移动端观看能力</li>
       </ul>
       <a class="btn btn-soft btn-full" href="${escHtml(hub)}/portal/checkout?product=ueps&amp;plan=standard-perpetual&amp;currency=CNY" target="_blank" rel="noopener">⚡ 直接支付</a>
     </div>
     <div class="plan">
       <div class="plan-name">专业版 · 买断</div>
-      <div class="plan-sub">大规模多机 GPU 集群永久买断</div>
+      <div class="plan-sub">多机 GPU 集群永久买断，含网络方案与迁移</div>
       <div class="price">¥39,800<small>/ 买断</small></div>
       <ul class="feat">
-        <li>大规模多机集群与高并发调度</li>
-        <li>含 12 个月升级维护与专属支持</li>
-        <li>内网私有化交付与白标合规授权</li>
+        <li>至多 20 台渲染机 · 不限观众并发 · 500 应用</li>
+        <li>含网络方案设计、原像素流企业版迁移与 12 个月维护</li>
+        <li>离线 .lic 断网运行与多节点弹性调度</li>
       </ul>
       <a class="btn btn-soft btn-full" href="${escHtml(hub)}/portal/checkout?product=ueps&amp;plan=pro-perpetual&amp;currency=CNY" target="_blank" rel="noopener">⚡ 直接支付</a>
     </div>

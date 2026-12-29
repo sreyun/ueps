@@ -331,6 +331,7 @@ function SystemInfo() {
 					<span>数据目录</span><span><code>${st.dataDir}</code></span>
 					<span>网页托管</span><span><code>${st.siteDir}</code></span>
 					<span>日志目录</span><span><code>${st.logDir || "未写文件"}</code></span>
+					<span>软件授权</span><span><a href="/upgrade" class="link">查看与管理商业授权（在线激活 / 离线 .lic）↗</a></span>
 				</div>`}
 	<//>`;
 }
