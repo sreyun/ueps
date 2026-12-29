@@ -243,7 +243,7 @@ function upgradePageHtml({ status, buyUrl, machineId }) {
 .quota span{display:block;font-size:11px;color:rgba(226,232,240,.75)}.quota b{display:block;font-size:15px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums}
 .sec-head{display:flex;align-items:flex-end;justify-content:space-between;gap:12px;margin:26px 0 14px;flex-wrap:wrap}
 .sec-head h2{margin:0;font-size:18px;font-weight:700}.sec-head p{margin:2px 0 0;font-size:13px;color:var(--muted)}
-.plans{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
 .plan{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px;display:flex;flex-direction:column;position:relative;transition:transform .16s ease,box-shadow .16s ease}
 .plan:hover{transform:translateY(-2px);box-shadow:0 16px 32px -18px rgba(37,99,235,.28)}
 .plan.rec{border:2px solid var(--brand);box-shadow:0 18px 36px -20px rgba(37,99,235,.35)}
@@ -341,24 +341,13 @@ details.legacy summary{cursor:pointer;font-size:12px;color:var(--muted);user-sel
       <a class="btn btn-primary btn-full" href="${escHtml(hub)}/portal/checkout?product=ueps&amp;plan=pro-year&amp;currency=CNY" target="_blank" rel="noopener">⚡ 直接支付</a>
     </div>
     <div class="plan">
-      <div class="plan-name">标准版 · 买断</div>
-      <div class="plan-sub">永久买断，含 12 个月升级维护</div>
-      <div class="price">¥19,800<small>/ 买断</small></div>
+      <div class="plan-name">Pro 专业版 · 永久买断</div>
+      <div class="plan-sub">按 3 年订阅费一次性买断，含 12 个月升级维护（企业定制版按需报价）</div>
+      <div class="price">¥2,997<small>/ 买断</small></div>
       <ul class="feat">
-        <li>1 个网关 · 至多 5 台渲染机 · 不限观众并发 · 100 应用</li>
-        <li>永久有效 Ed25519 商业授权与一键部署自检</li>
-        <li>离线 .lic 断网长期稳定运行，开放移动端观看能力</li>
-      </ul>
-      <a class="btn btn-soft btn-full" href="${escHtml(hub)}/portal/checkout?product=ueps&amp;plan=standard-perpetual&amp;currency=CNY" target="_blank" rel="noopener">⚡ 直接支付</a>
-    </div>
-    <div class="plan">
-      <div class="plan-name">专业版 · 买断</div>
-      <div class="plan-sub">多机 GPU 集群永久买断，含网络方案与迁移</div>
-      <div class="price">¥39,800<small>/ 买断</small></div>
-      <ul class="feat">
-        <li>至多 20 台渲染机 · 不限观众并发 · 500 应用</li>
-        <li>含网络方案设计、原像素流企业版迁移与 12 个月维护</li>
-        <li>离线 .lic 断网运行与多节点弹性调度</li>
+        <li>至多 5 台渲染机 · 不限观众并发 · 100 应用配置</li>
+        <li>永久有效 Ed25519 商业授权、多机调度与一键自检</li>
+        <li>离线 .lic 断网长期稳定运行，自动开放移动端观看能力</li>
       </ul>
       <a class="btn btn-soft btn-full" href="${escHtml(hub)}/portal/checkout?product=ueps&amp;plan=pro-perpetual&amp;currency=CNY" target="_blank" rel="noopener">⚡ 直接支付</a>
     </div>
