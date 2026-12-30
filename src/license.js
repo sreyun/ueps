@@ -359,8 +359,8 @@ function upgradePageHtml({ status, buyUrl, machineId }) {
 
 	const lim = status.limits || COMMUNITY_LIMITS;
 	const fmtCap = (n, unit) => (n === 0 ? "不限" : `${n} ${unit}`);
-	const metaHtml = (status.serial || status.customer || status.perpetual || status.expiresAt)
-		? `<div class="hero-meta"><span>序列号 <strong>${escHtml(status.serial || "—")}</strong></span><span>授权主体 <strong>${escHtml(status.customer || "—")}</strong></span><span>有效期 <strong>${status.perpetual ? "永久有效（买断版）" : escHtml(String(status.expiresAt || "—").slice(0, 10))}</strong></span><span>验签 <strong>✓ Ed25519 官方公钥</strong></span></div>`
+	const metaHtml = (status.serial || status.perpetual || status.expiresAt)
+		? `<div class="hero-meta"><span>序列号 <strong>${escHtml(status.serial || "—")}</strong></span><span>有效期 <strong>${status.perpetual ? "永久有效（买断版）" : escHtml(String(status.expiresAt || "—").slice(0, 10))}</strong></span><span>验签 <strong>✓ Ed25519 官方公钥</strong></span></div>`
 		: "";
 	const reasonHtml = status.reason && status.state !== "demo" ? `<div class="hero-note">${escHtml(status.reason)}</div>` : "";
 	const removeBtn = (status.serial || (isPro && status.state !== "demo"))
@@ -519,14 +519,14 @@ details.legacy summary{cursor:pointer;font-size:12px;color:var(--muted);user-sel
   ${dualOpen}
   <section class="dual">
     <div class="card">
-      <h3><span class="step-tag">方式一 · 推荐</span> 在线一键激活</h3>
-      <p class="muted">粘贴获取的 20 位激活码即可自动绑定本机并生效（无需额外密码）。</p>
-      <label class="lbl" for="actCode">20 位授权激活码</label>
+      <h3><span class="step-tag">方式一 · 推荐</span> ${isActivated ? "在线更换激活密钥" : "在线一键激活"}</h3>
+      <p class="muted">${isActivated ? "输入新的 20 位激活密钥即可在线校验并更换本机授权。" : "粘贴获取的 20 位激活码即可自动绑定本机并生效（无需额外密码）。"}</p>
+      <label class="lbl" for="actCode">${isActivated ? "新 20 位授权激活密钥" : "20 位授权激活码"}</label>
       <input id="actCode" class="code-inp" maxlength="29" autocomplete="off" placeholder="XXXXX-XXXXX-XXXXX-XXXXX">
       <div class="btn-row">
-        <button type="button" class="btn btn-primary btn-full" id="btnOnline">⚡ 立即在线激活</button>
+        <button type="button" class="btn btn-primary btn-full" id="btnOnline">${isActivated ? "✓ 验证并更换密钥" : "⚡ 立即在线激活"}</button>
       </div>
-      <details class="legacy">
+      ${isActivated ? "" : `<details class="legacy">
         <summary>旧版兼容：使用授权账号邮箱 + 密码激活</summary>
         <label class="lbl" for="actEmail">授权账号邮箱</label>
         <input id="actEmail" type="email" placeholder="name@company.com">
@@ -534,13 +534,13 @@ details.legacy summary{cursor:pointer;font-size:12px;color:var(--muted);user-sel
         <input id="actPwd" type="password" placeholder="输入登录密码（不落盘）">
         <label class="lbl" for="actTotp">两步验证码（未开启可留空）</label>
         <input id="actTotp" inputmode="numeric" maxlength="6" placeholder="6 位动态码（可选）">
-      </details>
+      </details>`}
       <div id="msgOnline" class="msg" role="status"></div>
     </div>
 
     <div class="card">
-      <h3><span class="step-tag">方式二 · 内网适用</span> 离线 .lic 文件导入</h3>
-      <p class="muted">纯内网环境请复制本机机器码，获取离线 .lic 授权文件后拖入下方即可生效。</p>
+      <h3><span class="step-tag">方式二 · 内网适用</span> ${isActivated ? "离线更换 .lic 授权文件" : "离线 .lic 文件导入"}</h3>
+      <p class="muted">${isActivated ? "复制本机机器码，上传或粘贴新的离线 .lic 授权文件即可完成替换。" : "纯内网环境请复制本机机器码，获取离线 .lic 授权文件后拖入下方即可生效。"}</p>
       <label class="lbl">本机机器码（Machine Code）</label>
       <div class="mc-box">
         <span class="mc-code" id="mcText">${escHtml(machineId)}</span>
@@ -642,7 +642,7 @@ function upgradePageJs() {
       const password = document.getElementById('actPwd')?.value || '';
       const totp = (document.getElementById('actTotp')?.value || '').trim();
       if (!code) { showMsg(msgOnline, 'err', '请先输入 20 位激活码'); return; }
-      btnOnline.disabled = true; showMsg(msgOnline, 'info', '正在连接思锐云授权服务并校验 Ed25519 签名...');
+      btnOnline.disabled = true; showMsg(msgOnline, 'info', '正在在线验证激活密钥并校验 Ed25519 签名...');
       try {
         const r = await fetch(cfg.activateUrl, { method: 'POST', headers: headers, body: JSON.stringify({ activationCode: code, activation_code: code, email: email, password: password, totp: totp }) });
         const d = await r.json().catch(function () { return {}; });

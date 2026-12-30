@@ -65,9 +65,11 @@ test("UEPS upgrade page complies with strict script-src self CSP and sends X-PS-
 	assert.match(html, /¥4,995/);
 	assert.match(lic.upgradePageJs(), /X-PS-Request/);
 
-	const actHtml = lic.upgradePageHtml({ status: { edition: "pro", state: "valid", perpetual: true, customer: "Acme", serial: "UE-1", limits: lic.PRO_LIMITS }, buyUrl: "https://store.sreyun.com/portal/products/ueps", machineId: "MC-TEST123456" });
+	const actHtml = lic.upgradePageHtml({ status: { edition: "pro", state: "valid", perpetual: true, customer: "buyer@acme.com", serial: "UE-1", limits: lic.PRO_LIMITS }, buyUrl: "https://store.sreyun.com/portal/products/ueps", machineId: "MC-TEST123456" });
 	assert.match(actHtml, /已激活 · Pro 专业版/);
-	assert.doesNotMatch(actHtml, /¥4,995|¥999|store\.sreyun\.com/);
+	assert.match(actHtml, /id="actCode"/);
+	assert.match(actHtml, /id="licFile"/);
+	assert.doesNotMatch(actHtml, /¥4,995|¥999|store\.sreyun\.com|buyer@acme\.com|授权主体|id="actEmail"/);
 });
 
 test("UEPS v1.21.0 financial hardening: negative expiry, revoked key, machine binding, clock rollback, signed verify receipt", async () => {

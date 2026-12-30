@@ -240,17 +240,20 @@ function registerApi(router, ctx) {
 	const licenseOut = () => {
 		const st = license.currentLicense(store);
 		const base = license.hubUrl() || license.DEFAULT_HUB_URL;
+		const isActivated = st.edition !== "community" && (st.state === "valid" || st.state === "grace");
+		const rawCust = st.claims?.customer || "";
+		const customer = (isActivated || st.claims?.serial || String(rawCust).includes("@")) ? "" : rawCust;
 		return {
 			edition: st.edition,
 			state: st.state,
 			reason: st.reason || "",
 			serial: st.claims?.serial || "",
-			customer: st.claims?.customer || "",
+			customer,
 			expiresAt: st.expiresAt || null,
 			perpetual: !!st.perpetual,
 			limits: st.limits,
 			machineCode: license.machineCode(config.dataDir || "ueps"),
-			buyUrl: `${base}/portal/products/${license.PRODUCT_CODE}`,
+			buyUrl: isActivated ? "" : `${base}/portal/products/${license.PRODUCT_CODE}`,
 			upgradePath: "/upgrade",
 		};
 	};
